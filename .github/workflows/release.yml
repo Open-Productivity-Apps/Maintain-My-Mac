@@ -1,0 +1,143 @@
+# Release: on a v* tag, build one universal app (Apple silicon + Intel) on a
+# GitHub-hosted Mac, wrap it in a DMG and publish it to the release for that tag.
+#
+# Signing is optional. With the APPLE_* secrets below set on the repository the
+# app is signed with that Developer ID and the DMG is notarized and stapled;
+# without them the app is ad-hoc signed and the release notes say how to open it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:   # re-run for an existing tag: pick the tag as the ref
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.ref_name }}
+      HAS_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+    steps:
+      - name: Check the ref is a version tag
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo "::error::Run this workflow from a v* tag (got $GITHUB_REF)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # full history: build.sh numbers builds by commit count
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Import Developer ID certificate
+        if: env.HAS_SIGNING == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Build universal app
+        env:
+          SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+        run: |
+          VERSION="${TAG#v}" UNIVERSAL=1 ./build.sh release
+          APP="build/Maintain My Mac.app"
+          lipo -archs "$APP/Contents/MacOS/MaintainMyMac"
+          codesign --verify --strict --verbose=2 "$APP"
+
+      - name: Package DMG
+        run: |
+          VERSION="${TAG#v}"
+          DMG="Maintain-My-Mac-$VERSION.dmg"
+          STAGE="$RUNNER_TEMP/dmg"
+          mkdir -p "$STAGE"
+          ditto "build/Maintain My Mac.app" "$STAGE/Maintain My Mac.app"
+          ln -s /Applications "$STAGE/Applications"
+          # hdiutil is occasionally "busy" on hosted runners; retry a few times.
+          for attempt in 1 2 3; do
+            hdiutil create -volname "Maintain My Mac" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" && break
+            if [[ $attempt == 3 ]]; then exit 1; fi
+            sleep 10
+          done
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+
+      - name: Sign, notarize and staple DMG
+        if: env.HAS_SIGNING == 'true' && env.HAS_NOTARY == 'true'
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
+          RESULT="$(xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" \
+                      --team-id "$APPLE_TEAM_ID" --wait --timeout 30m --output-format json)"
+          echo "$RESULT"
+          if [[ "$(jq -r .status <<<"$RESULT")" != "Accepted" ]]; then
+            xcrun notarytool log "$(jq -r .id <<<"$RESULT")" --apple-id "$APPLE_ID" \
+              --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+          echo "NOTARIZED=true" >> "$GITHUB_ENV"
+
+      - name: Checksum
+        run: |
+          shasum -a 256 "$DMG" | tee "$DMG.sha256"
+          echo "SHA256=$(cut -d' ' -f1 "$DMG.sha256")" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="$RUNNER_TEMP/notes.md"
+          {
+            echo "## Download"
+            echo
+            echo "**$DMG**: one app for Apple silicon and Intel Macs, macOS 14 Sonoma or later."
+            echo
+            echo "Open the DMG and drag **Maintain My Mac** into **Applications**."
+            echo
+            if [[ "${NOTARIZED:-}" != "true" ]]; then
+              echo "### Opening it the first time"
+              echo
+              echo "This build isn't notarized by Apple, so macOS blocks it the first time you open it."
+              echo "Open **System Settings › Privacy & Security**, scroll down to the message about Maintain My Mac"
+              echo "and click **Open Anyway**. You only need to do this once."
+              echo
+            fi
+            echo "SHA-256: \`$SHA256\`"
+          } > "$NOTES"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DMG" "$DMG.sha256" --clobber
+            gh release edit "$TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" "$DMG" "$DMG.sha256" --verify-tag \
+              --title "Maintain My Mac $TAG" --notes-file "$NOTES"
+          fi
