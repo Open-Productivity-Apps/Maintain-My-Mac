@@ -251,6 +251,8 @@ struct CleanModuleView: View {
     }
 
     private var groupList: some View {
+        VStack(spacing: 0) {
+            SelectAllHeader(selected: store.selectedCount, total: store.itemCount) { store.setAll($0) }
         ScrollView {
             VStack(spacing: 4) {
                 ForEach(store.groups) { g in
@@ -283,6 +285,7 @@ struct CleanModuleView: View {
                 }
             }
             .padding(10)
+        }
         }
     }
 

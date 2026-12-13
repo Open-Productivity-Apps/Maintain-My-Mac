@@ -175,6 +175,29 @@ struct SelectAllButton: View {
     }
 }
 
+/// "Select all" at the top of a module's left-hand list. The box shows a dash when only some
+/// items are ticked; clicking it ticks everything, or clears everything once all are ticked.
+struct SelectAllHeader: View {
+    let selected: Int
+    let total: Int
+    var note: String? = nil
+    let set: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            NativeCheckbox(value: total > 0 && selected == total ? .on : selected > 0 ? .mixed : .off) { set(selected < total) }
+                .fixedSize()
+                .disabled(total == 0)
+            Text("SELECT ALL").font(Theme.mono(10.5, weight: .medium)).tracking(0.9).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text((note ?? "\(selected) of \(total) selected").uppercased())
+                .font(Theme.mono(10, weight: .medium)).tracking(0.8).foregroundStyle(.tertiary).lineLimit(1)
+        }
+        .padding(.horizontal, 16).frame(height: 38)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+}
+
 /// Small square icon button for rows and headers.
 struct IconButton: View {
     let icon: String

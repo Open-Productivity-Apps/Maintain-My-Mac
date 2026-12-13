@@ -40,6 +40,9 @@ struct MaintenanceView: View {
     }
 
     private var list: some View {
+        VStack(spacing: 0) {
+            SelectAllHeader(selected: store.selectedCount, total: store.tasks.count,
+                            note: "\(store.selectedCount) of \(store.tasks.count) · \(store.dueCount) due") { store.setAll($0) }
         ScrollView {
             VStack(spacing: 4) {
                 ForEach(store.tasks) { t in
@@ -67,6 +70,7 @@ struct MaintenanceView: View {
                 }
             }
             .padding(10)
+        }
         }
     }
 
