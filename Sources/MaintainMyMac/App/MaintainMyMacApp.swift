@@ -39,7 +39,10 @@ struct MaintainMyMacApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appInfo) {
-                OpenWindowButton(title: "About Maintain My Mac", id: AppWindow.about)
+                Button("About Maintain My Mac") {
+                    WindowRouter.showMain()
+                    AppState.shared.showAbout = true
+                }
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") {
@@ -49,14 +52,6 @@ struct MaintainMyMacApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
         }
-
-        Window("About Maintain My Mac", id: AppWindow.about) {
-            Themed { AboutView() }
-        }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
-        .defaultPosition(.center)
-        .commandsRemoved()   // opened from the app menu and the sidebar, not listed under Window
 
         MenuBarExtra {
             Themed {

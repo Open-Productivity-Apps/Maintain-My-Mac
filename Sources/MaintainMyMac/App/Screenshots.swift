@@ -40,10 +40,20 @@ enum ScreenshotRenderer {
         let shots: [(String, SidebarTab)] = [("checkup", .checkup), ("junk", .junk), ("threats", .threats),
                                              ("maintenance", .maintenance), ("privacy", .privacy),
                                              ("permissions", .permissions), ("startup", .login), ("battery", .battery), ("disk", .disk)]
-        // `--only <name>` renders a single screen (e.g. while working on one view).
+        // `--only <name>` renders a single screen (e.g. while working on one view). `--review` adds
+        // screens that aren't in the README: popups, the folded sidebar, newer pages.
         let only = args.firstIndex(of: "--only").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
-        for (name, tab) in shots where only == nil || only == name {
+        var all: [(String, SidebarTab, (AppState) -> Void)] = shots.map { ($0.0, $0.1, { _ in }) }
+        if args.contains("--review") {
+            all += [("apps", .apps, { _ in }), ("dependencies", .dependencies, { _ in }),
+                    ("settings", .checkup, { $0.showSettings = true }), ("about", .checkup, { $0.showAbout = true }),
+                    ("whatsnew", .checkup, { $0.showWhatsNew = true }), ("rail", .memory, { _ in })]
+        }
+        for (name, tab, setup) in all where only == nil || only == name {
             state.selectedTab = tab
+            state.showSettings = false; state.showAbout = false; state.showWhatsNew = false
+            setup(state)
+            UserDefaults.standard.set(name != "rail", forKey: "sidebarVisible")
             let root = RootView()
                 .environmentObject(state)
                 .environmentObject(permissions)
@@ -66,7 +76,8 @@ enum ScreenshotRenderer {
         save(decorate(render(menu, size: fitting, titled: false), cornerRadius: 12),
              to: out.appendingPathComponent("menubar.png"))
 
-        print("Rendered \(shots.count + 1) screenshots to \(out.path)")
+        UserDefaults.standard.set(true, forKey: "sidebarVisible")
+        print("Rendered \(all.filter { only == nil || only == $0.0 }.count + 1) screenshots to \(out.path)")
         exit(0)
     }
 
@@ -188,6 +199,18 @@ private enum SampleData {
         state.threats.checkedApps = 112
         state.threats.lastScan = now
 
+        state.dependencies.loadSample(
+            globals: [PackageSource(id: "brew.formulae", title: "Homebrew", detail: "Command-line tools and libraries", icon: "mug.fill",
+                                    kind: .brewFormulae, packages: [OutdatedPackage(name: "ffmpeg", installed: "7.1", latest: "7.1.1"),
+                                                                    OutdatedPackage(name: "git", installed: "2.47.0", latest: "2.48.1"),
+                                                                    OutdatedPackage(name: "node", installed: "23.4.0", latest: "23.6.0")], checked: true),
+                      PackageSource(id: "npm.global", title: "npm", detail: "Node.js packages installed globally", icon: "n.square.fill",
+                                    kind: .npmGlobal, packages: [OutdatedPackage(name: "typescript", installed: "5.6.3", latest: "5.7.2")], checked: true)],
+            environments: [PackageSource(id: "env:a", title: "website/.venv", detail: "~/Projects/website/.venv", icon: "terminal.fill",
+                                         kind: .python("/x"), packages: [OutdatedPackage(name: "requests", installed: "2.31.0", latest: "2.32.3")], checked: true),
+                           PackageSource(id: "env:b", title: "Anaconda (base)", detail: "/opt/anaconda3", icon: "terminal.fill", kind: .python("/y"))])
+        state.dependencies.selected = ["brew.formulae|ffmpeg", "brew.formulae|git", "brew.formulae|node", "npm.global|typescript"]
+
         state.categories = [
             StorageCategory(id: "system", name: "System & Other", bytes: 182 * gb, colorHint: .system, systemImage: "gearshape.fill"),
             StorageCategory(id: "documents", name: "Documents", bytes: 214 * gb, colorHint: .documents, systemImage: "doc.fill"),
@@ -256,14 +279,14 @@ private enum SampleData {
                          sizeBytes: 100 * mb, lastUsed: i < 6 ? old : now, isSystem: false)
         }
         state.loginItems = [
-            ("com.example.cloudsync.agent", LoginItemKind.launchAgent, "User", true),
-            ("com.example.updater", .launchAgent, "User", true),
-            ("com.example.vpn.helper", .launchDaemon, "System", true),
-            ("com.example.printer.monitor", .launchAgent, "System", false),
-            ("com.example.backup.scheduler", .launchDaemon, "System", true),
-        ].map { label, kind, scope, on in
+            ("com.example.cloudsync.agent", LoginItemKind.launchAgent, "User", true, "CloudSync"),
+            ("com.example.updater", .launchAgent, "User", true, "Example Updater"),
+            ("com.example.vpn.helper", .launchDaemon, "System", true, "Example VPN"),
+            ("com.example.printer.monitor", .launchAgent, "System", false, "Printer Utility"),
+            ("com.example.backup.scheduler", .launchDaemon, "System", true, "Backup Pro"),
+        ].map { label, kind, scope, on, owner in
             LoginItem(label: label, program: "/Library/Application Support/Example/\(label)", sourcePath: "/sample/\(label).plist",
-                      kind: kind, enabled: on, scope: scope, isApple: false)
+                      kind: kind, enabled: on, scope: scope, isApple: false, ownerName: owner)
         }
 
         func perm(_ name: String, _ detail: String, _ on: Bool, caution: String? = nil) -> CleanItem {

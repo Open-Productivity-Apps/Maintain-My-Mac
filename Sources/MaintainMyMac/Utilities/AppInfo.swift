@@ -30,5 +30,4 @@ enum AppInfo {
 /// Ids of the app's windows.
 enum AppWindow {
     static let main = "main"
-    static let about = "about"
 }

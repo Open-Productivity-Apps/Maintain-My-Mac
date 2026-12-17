@@ -47,7 +47,7 @@ struct StorageBar: View {
                             Rectangle().fill(seg.color).frame(width: 11, height: 11)
                             Text(seg.name).font(.caption)
                             Text(Format.bytes(seg.bytes)).font(.caption).foregroundStyle(.secondary)
-                            if selectable { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary) }
+                            if selectable { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.faint) }
                             Spacer(minLength: 0)
                         }
                         .padding(.vertical, 3).padding(.horizontal, 5)

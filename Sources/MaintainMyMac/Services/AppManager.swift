@@ -137,6 +137,24 @@ enum AppManager {
 
     enum OwnershipResult: Equatable { case done, cancelled, blocked, failed(String) }
 
+    /// Moves an app to the Trash through Finder, the way dragging it there would: Finder asks for
+    /// the administrator password when the app belongs to the system, and is allowed to remove
+    /// App Store apps that refuse every other route. Returns nil on success, or why it failed.
+    /// The first time, macOS asks whether Maintain My Mac may control Finder.
+    static func trashWithFinder(_ app: InstalledApp) -> String? {
+        let path = app.path.path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let source = "tell application \"Finder\" to delete (POSIX file \"\(path)\" as alias)"
+        var error: NSDictionary?
+        _ = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        guard let error else { return FileManager.default.fileExists(atPath: app.path.path) ? "Finder couldn't move \(app.name) to the Trash." : nil }
+        let code = error[NSAppleScript.errorNumber] as? Int ?? 0
+        if code == -1743 {
+            return "Maintain My Mac isn't allowed to ask Finder. Turn it on in System Settings › Privacy & Security › Automation › Maintain My Mac › Finder, then try again."
+        }
+        if code == -128 { return "" }   // the password prompt was cancelled
+        return (error[NSAppleScript.errorMessage] as? String) ?? "Finder couldn't move \(app.name) to the Trash."
+    }
+
     /// Hands an app bundle installed for all users (owned by root) to the current user after one
     /// administrator prompt. It can then go to the Trash like any other app, and the Trash empties
     /// without asking for a password again. Synchronous: call from a background task.

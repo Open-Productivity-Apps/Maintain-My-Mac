@@ -31,7 +31,7 @@ struct ModuleIntro: View {
                             Text(points[i].1).font(.system(size: 13))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text(String(format: "%02d", i + 1))
-                                .font(Theme.mono(10.5)).foregroundStyle(.tertiary)
+                                .font(Theme.mono(10.5)).foregroundStyle(Theme.faint)
                         }
                         .padding(.horizontal, 16).padding(.vertical, 11)
                         if i < points.count - 1 { Divider().overlay(Theme.line) }
@@ -42,7 +42,7 @@ struct ModuleIntro: View {
             }
             BigRoundButton(title: buttonTitle, tint: tint, action: action)
             if let footnote {
-                Text(footnote).font(.caption).foregroundStyle(.tertiary)
+                Text(footnote).font(.caption).foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center).frame(maxWidth: 460)
             }
             Spacer(minLength: 10)
@@ -149,7 +149,7 @@ struct GroupIcon: View {
                 .font(.system(size: size * 0.45, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Theme.tintGradient(tint)))
+                .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Theme.tintGradient(Theme.tileColor(tint))))
         }
     }
 }
@@ -273,7 +273,7 @@ struct CleanModuleView: View {
                             if showsSizes {
                                 Text(Format.bytes(g.selectedSize > 0 ? g.selectedSize : g.totalSize))
                                     .font(.system(size: 12, weight: .medium)).monospacedDigit()
-                                    .foregroundStyle(g.selectedSize > 0 ? .primary : .tertiary)
+                                    .foregroundStyle(g.selectedSize > 0 ? Theme.ink : Theme.faint)
                             }
                         }
                         .padding(.horizontal, 10).padding(.vertical, 8)

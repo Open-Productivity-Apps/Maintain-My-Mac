@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import ServiceManagement
 
 /// Enumerates things that start automatically: Launch Agents (per-user & global)
@@ -17,9 +18,38 @@ enum LoginItemsManager {
         ]
     }
 
+    /// Which app a launch agent or daemon belongs to. In order: the app it names itself (apps that
+    /// register through macOS's login items API list it), an app it lives inside, then an installed
+    /// app from the same developer (com.cleverfiles.cfbackd → Disk Drill), then its own helper app.
+    static func owner(label: String, program: String?, plist: [String: Any], apps: [InstalledApp]) -> (name: String, path: String)? {
+        func name(_ url: URL) -> String {
+            FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        }
+        var ids: [String] = []
+        if let one = plist["AssociatedBundleIdentifiers"] as? String { ids = [one] }
+        if let many = plist["AssociatedBundleIdentifiers"] as? [String] { ids = many }
+        for id in ids {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return (name(url), url.path) }
+        }
+        let helper: URL? = program.flatMap { p in p.range(of: ".app/").map { URL(fileURLWithPath: String(p[..<$0.lowerBound]) + ".app") } }
+        if let helper, helper.path.hasPrefix("/Applications/") || helper.path.contains("/Applications/") {
+            // The outermost app in the path is the product: Foo.app/Contents/Library/Helper.app → Foo.
+            let outer = helper.path.components(separatedBy: ".app/").first.map { URL(fileURLWithPath: $0 + ".app") } ?? helper
+            return (name(outer), outer.path)
+        }
+        let vendor = label.lowercased().split(separator: ".").prefix(2).joined(separator: ".")
+        if vendor.contains(".") {
+            let mine = apps.filter { ($0.bundleID ?? "").lowercased().hasPrefix(vendor + ".") }
+            if let app = mine.max(by: { $0.sizeBytes < $1.sizeBytes }) { return (app.name, app.path.path) }
+        }
+        if let helper { return (name(helper), helper.path) }
+        return nil
+    }
+
     static func scan() -> [LoginItem] {
         let fm = FileManager.default
         var items: [LoginItem] = []
+        let apps = AppManager.quickList()
         for loc in locations() {
             guard let files = try? fm.contentsOfDirectory(at: loc.dir,
                                                           includingPropertiesForKeys: nil,
@@ -30,9 +60,14 @@ enum LoginItemsManager {
                 let program = (dict["Program"] as? String)
                     ?? (dict["ProgramArguments"] as? [String])?.first
                 let disabled = (dict["Disabled"] as? Bool) ?? false
-                items.append(LoginItem(label: label, program: program, sourcePath: url.path,
-                                       kind: loc.kind, enabled: !disabled, scope: loc.scope,
-                                       isApple: label.hasPrefix("com.apple.")))
+                var item = LoginItem(label: label, program: program, sourcePath: url.path,
+                                     kind: loc.kind, enabled: !disabled, scope: loc.scope,
+                                     isApple: label.hasPrefix("com.apple."))
+                if !item.isApple, let owner = owner(label: label, program: program, plist: dict, apps: apps) {
+                    item.ownerName = owner.name
+                    item.ownerPath = owner.path
+                }
+                items.append(item)
             }
         }
         return items.sorted { ($0.isApple ? 1 : 0, $0.label) < ($1.isApple ? 1 : 0, $1.label) }

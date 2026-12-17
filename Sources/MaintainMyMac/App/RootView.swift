@@ -13,11 +13,12 @@ struct RootView: View {
     var body: some View {
         window
             // Settings opens as a popup: the window behind it blurs and stops taking clicks.
-            .blur(radius: state.showSettings ? 10 : 0)
-            .allowsHitTesting(!state.showSettings)
-            .overlay { if state.showSettings { settingsPopup } }
-            .animation(.easeOut(duration: 0.2), value: state.showSettings)
-            .id(theme.paletteID)   // colours resolve as views are built, so a new palette needs fresh views
+            .blur(radius: popupOpen ? 10 : 0)
+            .allowsHitTesting(!popupOpen)
+            .overlay { if popupOpen { popup } }
+            .animation(.easeOut(duration: 0.2), value: popupOpen)
+            .id(theme.renderKey)   // colours resolve as views are built, so a new palette or look needs fresh views
+            .modifier(AccessibleRoot())
             .tint(Theme.accent)
             .navigationTitle(state.selectedTab.title)   // the window's name in the Window menu and Mission Control
             // Welcome on first launch: a native sheet on the window.
@@ -36,6 +37,8 @@ struct RootView: View {
                 #endif
                 state.startMonitoring()
                 state.memory.attach()   // live readings while the window is open
+                // After an update (and once the welcome is done), say what changed.
+                if permissions.setupComplete && WhatsNew.shouldShow { state.showWhatsNew = true }
                 permissions.runStartupFlow()
             }
             .onDisappear {
@@ -46,27 +49,43 @@ struct RootView: View {
             }
     }
 
-    private var settingsPopup: some View {
+    private var popupOpen: Bool { state.showSettings || state.showAbout || state.showWhatsNew }
+
+    /// Settings, About and What's New open over the window, which blurs behind them. What's New
+    /// closes only through its Close button (it carries a choice); the others also close by
+    /// clicking outside.
+    private var popup: some View {
         ZStack {
             Color.black.opacity(0.28)
                 .contentShape(Rectangle())
-                .onTapGesture { state.showSettings = false }
-            SettingsView { state.showSettings = false }
-                .shadow(color: .black.opacity(0.35), radius: 40, y: 16)
-                .padding(.vertical, 40)
-                .transition(.scale(scale: 0.97).combined(with: .opacity))
+                .onTapGesture { state.showSettings = false; state.showAbout = false }
+            Group {
+                if state.showWhatsNew {
+                    WhatsNewModal { forGood in
+                        WhatsNew.dismiss(forGood: forGood)
+                        state.showWhatsNew = false
+                    }
+                } else if state.showAbout {
+                    AboutView { state.showAbout = false }
+                } else {
+                    SettingsView { state.showSettings = false }
+                }
+            }
+            .shadow(color: .black.opacity(0.35), radius: 40, y: 16)
+            .padding(.vertical, 40)
+            .transition(.scale(scale: 0.97).combined(with: .opacity))
         }
         .ignoresSafeArea()
     }
 
     private var window: some View {
         HStack(spacing: 0) {
-            if sidebarVisible {
-                Sidebar()
-                    .frame(width: Self.sidebarWidth)
-                    .overlay(alignment: .trailing) { Rectangle().fill(Theme.line).frame(width: 1) }
-                    .transition(.move(edge: .leading))
+            // Folded, the sidebar becomes a strip of icons; hovering one names it.
+            Group {
+                if sidebarVisible { Sidebar().frame(width: Self.sidebarWidth) }
+                else { SidebarRail().frame(width: Self.railWidth) }
             }
+            .overlay(alignment: .trailing) { Rectangle().fill(Theme.line).frame(width: 1) }
             VStack(spacing: 0) {
                 PageHeader()
                 detail
@@ -84,11 +103,25 @@ struct RootView: View {
             }
             .padding(.leading, 80).padding(.top, 4)
         }
+        // The rail's hover card is drawn here, above everything, so nothing clips it.
+        .overlayPreferenceValue(RailHoverKey.self) { hovered in
+            GeometryReader { geo in
+                if let (tab, anchor) = hovered.first.map({ ($0.key, $0.value) }) {
+                    let rect = geo[anchor]
+                    RailTooltip(tab: tab)
+                        .fixedSize()
+                        .position(x: rect.maxX + 14 + 130, y: rect.midY)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+        }
         .background(AppBackground())
         .ignoresSafeArea(.container, edges: .top)
     }
 
     static let sidebarWidth: CGFloat = 236
+    static let railWidth: CGFloat = 64
     /// The strip at the top that holds the window buttons and the sidebar toggle.
     static let chromeHeight: CGFloat = 28
     /// The band below it: the app's name in the sidebar, the page title beside it, one hairline under both.
@@ -108,6 +141,7 @@ struct RootView: View {
         case .disk: DiskView()
         case .apps: AppManagerView()
         case .updates: UpdatesView(store: state.updates)
+        case .dependencies: DependenciesView(store: state.dependencies)
         case .clutter: ClutterView(store: state.clutter)
         case .duplicates: DuplicatesView()
         case .storage: StorageView()
@@ -180,30 +214,38 @@ private struct PageHeader: View {
             PageNavigator()
             Spacer(minLength: 16)
             let fill = style == TopBarPrefs.Style.fill.rawValue
+            // Each reading opens the page that explains it.
             if showCPU {
-                TopReadout(icon: "cpu", label: "CPU", value: Format.percent(stats.cpu),
-                           fraction: stats.cpu, tint: cpuTint, fill: fill)
-                    .help("Processor in use, all cores")
+                go(.threats) {
+                    TopReadout(icon: "cpu", label: "CPU", value: Format.percent(stats.cpu),
+                               fraction: stats.cpu, tint: cpuTint, fill: fill)
+                }
+                .help("Processor in use, all cores. Click for Threat Check")
             }
             if showMemory {
-                TopReadout(icon: "memorychip.fill", label: "RAM", value: Format.percent(memory.snapshot.usedFraction),
-                           fraction: memory.snapshot.usedFraction, tint: memory.snapshot.pressure.color, fill: fill)
-                    .help("Memory in use · pressure \(memory.snapshot.pressure.label.lowercased())")
+                go(.memory) {
+                    TopReadout(icon: "memorychip.fill", label: "RAM", value: Format.percent(memory.snapshot.usedFraction),
+                               fraction: memory.snapshot.usedFraction, tint: memory.snapshot.pressure.color, fill: fill)
+                }
+                .help("Memory in use · pressure \(memory.snapshot.pressure.label.lowercased()). Click for Memory")
             }
             if showStorage {
-                TopReadout(icon: "internaldrive.fill", label: "Disk", value: Format.percent(state.volume.usedFraction),
-                           fraction: state.volume.usedFraction, tint: Theme.brand, fill: fill)
-                    .help("Startup disk used · \(Format.bytes(state.volume.available)) free")
+                go(.disk) {
+                    TopReadout(icon: "internaldrive.fill", label: "Disk", value: Format.percent(state.volume.usedFraction),
+                               fraction: state.volume.usedFraction, tint: Theme.brand, fill: fill)
+                }
+                .help("Startup disk used · \(Format.bytes(state.volume.available)) free. Click for Storage")
             }
             if showBattery, AppState.hasBattery, let b = stats.battery {
-                TopReadout(icon: b.charging ? "battery.100percent.bolt" : "battery.75percent", label: "",
-                           value: "\(b.percent)%" + (b.watts.map { String(format: " · %.1fW", abs($0)) } ?? ""),
-                           fraction: Double(b.percent) / 100,
-                           tint: b.percent <= 20 && !b.onAC ? Theme.pressureRed : Theme.pressureGreen, fill: fill)
-                    .help(b.charging ? "Battery charging" : b.onAC ? "On power adapter" : "Battery · power being drawn")
+                go(.battery) {
+                    TopReadout(icon: b.charging ? "battery.100percent.bolt" : "battery.75percent", label: "",
+                               value: "\(b.percent)%" + (b.watts.map { String(format: " · %.1fW", abs($0)) } ?? ""),
+                               fraction: Double(b.percent) / 100,
+                               tint: b.percent <= 20 && !b.onAC ? Theme.pressureRed : Theme.pressureGreen, fill: fill)
+                }
+                .help((b.charging ? "Battery charging" : b.onAC ? "On power adapter" : "Battery · power being drawn") + ". Click for Battery")
             }
             ThemeModePicker().padding(.leading, 8)
-            ChromeButton(icon: "gearshape", help: "Settings (⌘,)") { state.showSettings = true }
         }
         .padding(.leading, 18).padding(.trailing, 18)
         .frame(height: RootView.bandHeight)
@@ -220,6 +262,12 @@ private struct PageHeader: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+    }
+
+    private func go<Label: View>(_ tab: SidebarTab, @ViewBuilder label: () -> Label) -> some View {
+        Button { state.selectedTab = tab } label: { label() }
+            .buttonStyle(.plainHand)
+            .focusEffectDisabled()
     }
 
     private var cpuTint: Color {
@@ -258,7 +306,8 @@ private struct TopReadout: View {
             Text((label.isEmpty ? value : "\(label) \(value)").uppercased())
                 .font(Theme.mono(10.5)).tracking(0.8).monospacedDigit()
                 .foregroundStyle(.secondary)
-                .contentTransition(.numericText())
+                // No animated digits: they change every 2 s, and each transition rasterised the
+                // text at new in-between sizes, which grew Core Graphics' glyph cache without end.
         }
         .padding(.horizontal, 9)
         .frame(height: 26)
@@ -274,7 +323,6 @@ private struct TopReadout: View {
         }
         .overlay(Rectangle().strokeBorder(Theme.line, lineWidth: 1))
         .animation(.easeInOut(duration: 0.6), value: f)
-        .animation(.easeInOut(duration: 0.3), value: value)
     }
 }
 
@@ -303,7 +351,7 @@ private struct PageNavigator: View {
         return HStack(spacing: 8) {
             if !tab.section.rawValue.isEmpty {
                 Text("/").foregroundStyle(.quaternary)
-                Text(tab.section.rawValue.uppercased()).foregroundStyle(.tertiary)
+                Text(tab.section.rawValue.uppercased()).foregroundStyle(Theme.faint)
             }
             Text("/").foregroundStyle(.quaternary)
             Text(tab.title.uppercased()).foregroundStyle(Theme.ink)
@@ -435,6 +483,7 @@ private struct Sidebar: View {
         case .memory where !state.memory.leakSuspects.isEmpty: return (state.memory.leakSuspects.count, Theme.cachesColor)
         case .threats where !state.threats.threats.isEmpty: return (state.threats.threats.count, Theme.pressureRed)
         case .updates where !state.updates.updates.isEmpty: return (state.updates.updates.count, Theme.appsColor)
+        case .dependencies where state.dependencies.totalOutdated > 0: return (state.dependencies.totalOutdated, Theme.developerColor)
         default: return nil
         }
     }
@@ -460,6 +509,8 @@ private struct SidebarRow: View {
                 Text(tab.title.uppercased())
                     .font(Theme.mono(11, weight: selected ? .semibold : .medium))
                     .tracking(0.7)
+                    // Long names (Dependencies Updater) tighten a little instead of being cut off.
+                    .allowsTightening(true).minimumScaleFactor(0.82)
                     .foregroundStyle(selected ? Theme.onFill : Theme.ink.opacity(hover ? 1 : 0.8))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -493,7 +544,7 @@ private struct SidebarFooter: View {
 
     private var showLoginPrompt: Bool {
         promptReady && permissions.setupComplete && permissions.fullDiskAccess
-            && !state.launchAtLogin && !loginPromptDismissed
+            && !state.launchAtLogin && !loginPromptDismissed && AppState.canOpenAtLogin
     }
 
     var body: some View {
@@ -511,12 +562,28 @@ private struct SidebarFooter: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             Button {
-                openWindow(id: AppWindow.about)
+                state.showSettings = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "gearshape").font(.system(size: 12, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                        .overlay(Rectangle().strokeBorder(Theme.line, lineWidth: 1))
+                    Text("SETTINGS").font(Theme.mono(10.5, weight: .medium)).tracking(0.9)
+                    Spacer(minLength: 4)
+                    Text("⌘,").font(Theme.mono(10)).foregroundStyle(Theme.faint)
+                }
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plainHand)
+            .help("Settings")
+            Button {
+                state.showAbout = true
             } label: {
                 HStack(spacing: 6) {
                     Text(AppInfo.versionLabel).foregroundStyle(.secondary)
                     Spacer(minLength: 4)
-                    Image(systemName: "info.circle").font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                    Image(systemName: "info.circle").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
                 }
                 .font(Theme.mono(10.5)).tracking(0.4).lineLimit(1)
                 .contentShape(Rectangle())
@@ -594,5 +661,82 @@ private struct LoginPromptCard: View {
         .background(Rectangle().fill(Theme.raised))
         .overlay(Rectangle().strokeBorder(Theme.lineStrong, lineWidth: 1))
         .shadow(color: .black.opacity(0.16), radius: 14, y: 6)
+    }
+}
+
+
+// MARK: - Folded sidebar
+
+struct RailHoverKey: PreferenceKey {
+    static let defaultValue: [SidebarTab: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [SidebarTab: Anchor<CGRect>], nextValue: () -> [SidebarTab: Anchor<CGRect>]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// The sidebar folded to its icons. Sections are separated by a hairline; hovering an icon shows
+/// the page's name and what it does beside it.
+private struct SidebarRail: View {
+    @EnvironmentObject var state: AppState
+    @State private var hovered: SidebarTab?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppMark(size: 24)
+                .frame(height: RootView.bandHeight)
+                .padding(.top, RootView.chromeHeight)
+                .frame(maxWidth: .infinity)
+                .background(WindowDragArea())
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 3) {
+                    ForEach(Array(SidebarSection.allCases.enumerated()), id: \.element.id) { index, section in
+                        if index > 0 { Rectangle().fill(Theme.line).frame(width: 28, height: 1).padding(.vertical, 6) }
+                        ForEach(section.tabs) { tab in
+                            let selected = state.selectedTab == tab
+                            Button { state.selectedTab = tab } label: {
+                                Image(systemName: tab.systemImage)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selected ? Theme.onFill : tab.tint)
+                                    .frame(width: 40, height: 34)
+                                    .background(Rectangle().fill(selected ? Theme.fill : Theme.ink.opacity(hovered == tab ? 0.07 : 0)))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plainHand)
+                            .focusEffectDisabled()
+                            .onHover { hovered = $0 ? tab : (hovered == tab ? nil : hovered) }
+                            .anchorPreference(key: RailHoverKey.self, value: .bounds) { hovered == tab ? [tab: $0] : [:] }
+                            .accessibilityLabel(tab.title)
+                        }
+                    }
+                }
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+            }
+            Rectangle().fill(Theme.line).frame(height: 1)
+            Button { state.showSettings = true } label: {
+                Image(systemName: "gearshape").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                    .frame(width: 40, height: 34).contentShape(Rectangle())
+            }
+            .buttonStyle(.plainHand)
+            .help("Settings (⌘,)")
+            .padding(.vertical, 8)
+        }
+    }
+}
+
+/// The page's name and what it does, beside a hovered rail icon.
+private struct RailTooltip: View {
+    let tab: SidebarTab
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(tab.title.uppercased()).font(Theme.mono(11, weight: .semibold)).tracking(0.8)
+            Text(tab.subtitle).font(.system(size: 11.5)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(width: 260, alignment: .leading)
+        .background(Theme.raised)
+        .overlay(Rectangle().strokeBorder(Theme.lineStrong, lineWidth: 1))
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
 }

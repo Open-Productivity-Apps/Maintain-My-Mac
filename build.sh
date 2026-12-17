@@ -2,7 +2,7 @@
 # Builds MaintainMyMac and assembles a proper macOS .app bundle.
 # Usage: ./build.sh [debug|release]   (default: release)
 # Environment (all optional):
-#   VERSION=1.2.3          version written to Info.plist (default 26.0.1)
+#   VERSION=1.2.3          version written to Info.plist (default 26.1)
 #   BUILD_NUMBER=42        build number shown as "v26.0 (Build 42)" (default: the number of commits)
 #   UNIVERSAL=1            one binary for Apple silicon and Intel (needs Xcode)
 #   SIGN_IDENTITY="Developer ID Application: …"   sign with hardened runtime instead of ad-hoc
@@ -14,7 +14,7 @@ BUNDLE_ID="app.maintainmymac"
 EXEC_NAME="MaintainMyMac"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="$ROOT/build/$APP_NAME.app"
-VERSION="${VERSION:-26.0.1}"
+VERSION="${VERSION:-26.1}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
 
 ARCH_FLAGS=()

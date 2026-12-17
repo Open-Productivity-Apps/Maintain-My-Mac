@@ -69,7 +69,7 @@ struct AnalyzerBrowser: View {
                                 .foregroundStyle(idx == store.stack.count - 1 ? .primary : .secondary)
                         }.buttonStyle(.plainHand)
                         if idx < store.stack.count - 1 {
-                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.faint)
                         }
                     }
                 }
@@ -152,7 +152,8 @@ struct AnalyzerBrowser: View {
             PillButton(title: "Move to Trash", icon: "trash", tint: Theme.pressureRed) { confirmDelete = true }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(VisualEffect(material: .underWindowBackground))
+        .background(Theme.canvas)   // the app's own background, not macOS's grey bar
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     /// Folders open; files, apps and links get the inspector card.
@@ -177,7 +178,7 @@ struct AnalyzerBrowser: View {
             .disabled(store.children.isEmpty || store.isEssentialFolder)
             Text("SELECT ALL").font(Theme.mono(10.5, weight: .medium)).tracking(0.9).foregroundStyle(.secondary)
             Spacer()
-            Text("\(store.children.count) ITEMS · BIGGEST FIRST").font(Theme.mono(10, weight: .medium)).tracking(0.8).foregroundStyle(.tertiary)
+            Text("\(store.children.count) ITEMS · BIGGEST FIRST").font(Theme.mono(10, weight: .medium)).tracking(0.8).foregroundStyle(Theme.faint)
         }
         .padding(.horizontal, 18).frame(height: 38)
         .help(store.isEssentialFolder ? "Not offered here: everything in this folder is something your Mac needs. Tick items one by one." : "")
@@ -209,11 +210,11 @@ private struct NodeRow: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     if node.measuring {
-                        Text("Calculating…").font(.caption).foregroundStyle(.tertiary)
+                        Text("Calculating…").font(.caption).foregroundStyle(Theme.faint)
                     } else if let target = node.linkTarget {
-                        Text("Alias → \(target)").font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                        Text("Alias → \(target)").font(.caption).foregroundStyle(Theme.faint).lineLimit(1)
                     } else if node.noAccess {
-                        Text("No access").font(.caption).foregroundStyle(.tertiary)
+                        Text("No access").font(.caption).foregroundStyle(Theme.faint)
                             .help("A system folder only macOS itself can read")
                     } else {
                         Text(Format.bytes(node.size)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
@@ -376,7 +377,7 @@ private struct InspectorCard: View {
                       modified.map { "modified \(Format.relativeDate($0))" }].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Text(node.url.path.replacingOccurrences(of: FileOps.home.path, with: "~"))
-                    .font(Theme.mono(10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    .font(Theme.mono(10.5)).foregroundStyle(Theme.faint).lineLimit(1).truncationMode(.middle)
                     .textSelection(.enabled)
                 HStack(spacing: 6) {
                     if node.url.pathExtension.lowercased() == "app" {

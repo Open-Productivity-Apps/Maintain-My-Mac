@@ -158,7 +158,7 @@ struct DiskView: View {
                 }
                 if cats.isEmpty {
                     Text(state.isScanningStorage ? "Measuring folders…" : "Not measured yet")
-                        .font(.caption).foregroundStyle(.tertiary)
+                        .font(.caption).foregroundStyle(Theme.faint)
                 }
             }
             .padding(18)

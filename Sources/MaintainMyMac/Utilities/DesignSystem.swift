@@ -11,6 +11,23 @@ extension Theme {
     static func tintGradient(_ c: Color) -> LinearGradient {
         LinearGradient(colors: [c.opacity(0.92), c], startPoint: .top, endPoint: .bottom)
     }
+
+    /// An icon tile's colour, deepened until its white glyph reaches 3:1 contrast (WCAG's minimum
+    /// for icons). Light tints such as yellow, grey or mint otherwise put a white glyph on a
+    /// near-white tile.
+    static func tileColor(_ c: Color) -> Color {
+        guard var ns = NSColor(c).usingColorSpace(.sRGB) else { return c }
+        func luminance(_ x: NSColor) -> CGFloat {
+            func lin(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(x.redComponent) + 0.7152 * lin(x.greenComponent) + 0.0722 * lin(x.blueComponent)
+        }
+        var steps = 0
+        while (1.05 / (luminance(ns) + 0.05)) < 3, steps < 12,
+              let darker = ns.blended(withFraction: 0.08, of: .black)?.usingColorSpace(.sRGB) {
+            ns = darker; steps += 1
+        }
+        return Color(nsColor: ns)
+    }
     static func surface(_ s: ColorScheme) -> Color { raised }
     static func surfaceElevated(_ s: ColorScheme) -> Color { raised }
     static func hairline(_ s: ColorScheme) -> Color { line }
@@ -83,6 +100,7 @@ struct CraftButtonStyle: ButtonStyle {
         @State private var hover = false
 
         private var big: Bool { controlSize == .extraLarge }
+        private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous) }
 
         var body: some View {
             configuration.label
@@ -93,9 +111,16 @@ struct CraftButtonStyle: ButtonStyle {
                 .padding(.horizontal, hero ? 30 : big ? 22 : 14)
                 .frame(height: hero ? 52 : big ? 42 : 30)
                 .foregroundStyle(foreground)
-                .background(Rectangle().fill(fill))
-                .overlay(Rectangle().strokeBorder(border, lineWidth: 1))
-                .contentShape(Rectangle())
+                .background(shape.fill(fill))
+                .overlay {
+                    // Frutiger Aero: a glossy highlight over the top half of filled buttons.
+                    if LiveTheme.look == .frutiger, case .primary = kind {
+                        shape.fill(LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.08), .clear],
+                                                  startPoint: .top, endPoint: .center))
+                    }
+                }
+                .overlay(shape.strokeBorder(border, lineWidth: 1))
+                .contentShape(shape)
                 .opacity(enabled ? (configuration.isPressed ? 0.72 : 1) : 0.38)
                 .onHover { hover = $0 }
                 .handCursor(enabled)
@@ -110,7 +135,8 @@ struct CraftButtonStyle: ButtonStyle {
         }
         private var fill: Color {
             switch kind {
-            case .primary(let tint): return (tint ?? Theme.fill).opacity(hover && enabled ? 0.88 : 1)
+            // A custom tint is deepened until white text on it is readable (green, orange, teal…).
+            case .primary(let tint): return (tint.map(Theme.tileColor) ?? Theme.fill).opacity(hover && enabled ? 0.88 : 1)
             case .secondary: return Theme.ink.opacity(hover && enabled ? 0.07 : 0)
             }
         }
@@ -191,7 +217,7 @@ struct SelectAllHeader: View {
             Text("SELECT ALL").font(Theme.mono(10.5, weight: .medium)).tracking(0.9).foregroundStyle(.secondary)
             Spacer(minLength: 8)
             Text((note ?? "\(selected) of \(total) selected").uppercased())
-                .font(Theme.mono(10, weight: .medium)).tracking(0.8).foregroundStyle(.tertiary).lineLimit(1)
+                .font(Theme.mono(10, weight: .medium)).tracking(0.8).foregroundStyle(Theme.faint).lineLimit(1)
         }
         .padding(.horizontal, 16).frame(height: 38)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
@@ -395,14 +421,16 @@ struct ToastView: View {
 
 struct HoverInfo<Popover: View>: View {
     @State private var show = false
+    var icon = "questionmark.circle"
+    var width: CGFloat = 280
     @ViewBuilder var popover: Popover
     var body: some View {
-        Image(systemName: "questionmark.circle")
+        Image(systemName: icon)
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(Theme.faint)
             .onHover { show = $0 }
             .popover(isPresented: $show, arrowEdge: .top) {
-                popover.padding(16).frame(width: 280)
+                popover.padding(16).frame(width: width)
             }
     }
 }

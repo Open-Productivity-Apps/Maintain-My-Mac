@@ -17,7 +17,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
     case junk
     case privacy, threats, permissions
     case maintenance, login, memory
-    case apps, updates
+    case apps, updates, dependencies
     case clutter, duplicates, storage, shredder
 
     var id: String { rawValue }
@@ -28,7 +28,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .junk: return .cleanup
         case .privacy, .threats, .permissions: return .protection
         case .maintenance, .login, .memory: return .speed
-        case .apps, .updates: return .applications
+        case .apps, .updates, .dependencies: return .applications
         case .clutter, .duplicates, .storage, .shredder: return .files
         }
     }
@@ -45,7 +45,8 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .battery: return "Battery"
         case .disk: return "Storage"
         case .apps: return "Uninstaller"
-        case .updates: return "Updater"
+        case .updates: return "App Updater"
+        case .dependencies: return "Dependencies Updater"
         case .clutter: return "Large & Old Files"
         case .duplicates: return "Duplicates"
         case .storage: return "Storage Map"
@@ -66,6 +67,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .disk: return "Health, space and the drive behind it"
         case .apps: return "Remove apps completely, or reset them"
         case .updates: return "Newer versions of your apps"
+        case .dependencies: return "Outdated Homebrew, npm and Python packages"
         case .clutter: return "Big files and old downloads"
         case .duplicates: return "Identical files, often a second copy in Downloads"
         case .storage: return "See what's taking up space"
@@ -86,6 +88,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .disk: return "internaldrive.fill"
         case .apps: return "square.grid.2x2.fill"
         case .updates: return "arrow.down.app.fill"
+        case .dependencies: return "shippingbox.and.arrow.backward.fill"
         case .clutter: return "doc.fill"
         case .duplicates: return "doc.on.doc.fill"
         case .storage: return "chart.pie.fill"
@@ -106,6 +109,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .disk: return Theme.brand
         case .apps: return Theme.mediaColor
         case .updates: return Theme.appsColor
+        case .dependencies: return Theme.developerColor
         case .clutter: return Theme.documentsColor
         case .duplicates: return Theme.documentsColor
         case .storage: return Theme.appsColor
@@ -169,6 +173,8 @@ final class AppState: ObservableObject {
     let clutter = ClutterStore()
     /// Checks for newer app versions online, only when asked to on the Updater page.
     let updates = UpdatesStore()
+    /// Checks Homebrew, npm and Python packages online, only when asked to on its page.
+    let dependencies = DependenciesStore()
 
     // Checkup
     @Published var isCheckingUp = false
@@ -181,6 +187,8 @@ final class AppState: ObservableObject {
     @Published var pendingFreeMemory = false
     /// Settings, shown as a popup over the window (the page behind is blurred).
     @Published var showSettings = false
+    @Published var showAbout = false
+    @Published var showWhatsNew = false
 
     private var bag: Set<AnyCancellable> = []
 
@@ -193,7 +201,8 @@ final class AppState: ObservableObject {
                           maintenance.objectWillChange.eraseToAnyPublisher(),
                           clutter.objectWillChange.eraseToAnyPublisher(),
                           privacy.objectWillChange.eraseToAnyPublisher(),
-                          updates.objectWillChange.eraseToAnyPublisher()] {
+                          updates.objectWillChange.eraseToAnyPublisher(),
+                          dependencies.objectWillChange.eraseToAnyPublisher()] {
             publisher.receive(on: RunLoop.main).sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
         }
     }
@@ -336,11 +345,19 @@ final class AppState: ObservableObject {
         loginItems.removeAll { $0.id == item.id }
     }
 
+    /// Only a real app bundle can be a login item; a development build run from the terminal can't.
+    static var canOpenAtLogin: Bool { Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app" }
+
     func setLaunchAtLogin(_ on: Bool) {
+        guard Self.canOpenAtLogin else {
+            notify("Open at Login works in the installed app, not in a development build.", .info)
+            return
+        }
         do {
             try LoginItemsManager.setLaunchAtLogin(on)
         } catch {
-            notify("Couldn't change Open at Login: \(error.localizedDescription)", .error)
+            notify(on ? "macOS didn't add Maintain My Mac to your login items. Move the app to Applications and try again, or add it in System Settings › General › Login Items."
+                      : "macOS didn't remove Maintain My Mac from your login items. Remove it in System Settings › General › Login Items.", .error)
         }
         launchAtLogin = LoginItemsManager.launchAtLoginEnabled
         if on && LoginItemsManager.launchAtLoginNeedsApproval {

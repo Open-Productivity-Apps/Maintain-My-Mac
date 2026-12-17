@@ -28,10 +28,9 @@ struct StatTile: View {
                     IconBox(icon: systemImage, tint: tint, size: 28)
                     Eyebrow(text: title)
                 }
-                Text(value).font(Theme.display(24))
-                    .contentTransition(.numericText())
+                Text(value).font(Theme.display(24)).monospacedDigit()
                 if let caption {
-                    Text(caption).font(.caption).foregroundStyle(.tertiary)
+                    Text(caption).font(.caption).foregroundStyle(Theme.faint)
                 }
             }
         }
@@ -64,10 +63,10 @@ struct EmptyHint: View {
         VStack(spacing: 10) {
             Image(systemName: systemImage)
                 .font(.system(size: 38))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Theme.faint)
             Text(title).font(.headline).foregroundStyle(.secondary)
             if let subtitle {
-                Text(subtitle).font(.subheadline).foregroundStyle(.tertiary)
+                Text(subtitle).font(.subheadline).foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center)
             }
         }
@@ -99,8 +98,7 @@ struct Gauge: View {
                 .rotationEffect(.degrees(-90))
                 .animation(.spring(response: 0.6, dampingFraction: 0.85), value: clamped)
             VStack(spacing: 2) {
-                Text(label).font(Theme.display(30))
-                    .contentTransition(.numericText())
+                Text(label).font(Theme.display(30)).monospacedDigit()
                 Text(sublabel).font(.caption).foregroundStyle(.secondary)
             }
         }

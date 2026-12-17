@@ -55,6 +55,25 @@ enum SystemMetrics {
     }
 
     /// Swap usage from sysctl vm.swapusage.
+    /// Swap in detail: total and used, how many swap files back it, and the pages moved out to
+    /// disk and back in since the Mac started.
+    struct SwapDetail { let used: UInt64; let total: UInt64; let files: Int; let pagesOut: UInt64; let pagesIn: UInt64 }
+
+    static func swapDetail() -> SwapDetail {
+        var usage = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.stride
+        _ = sysctlbyname("vm.swapusage", &usage, &size, nil, 0)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Volumes/VM"))?
+            .filter { $0.hasPrefix("swapfile") }.count ?? 0
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
+        let ok = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count) }
+        } == KERN_SUCCESS
+        return SwapDetail(used: usage.xsu_used, total: usage.xsu_total, files: files,
+                          pagesOut: ok ? stats.swapouts : 0, pagesIn: ok ? stats.swapins : 0)
+    }
+
     static func swapUsed() -> UInt64 {
         var usage = xsw_usage()
         var size = MemoryLayout<xsw_usage>.stride

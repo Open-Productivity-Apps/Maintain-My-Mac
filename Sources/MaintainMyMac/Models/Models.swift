@@ -148,6 +148,10 @@ struct LoginItem: Identifiable, Equatable {
     var enabled: Bool
     let scope: String            // "User" or "System"
     var isApple: Bool
+    /// The app this item belongs to, so the list can say "Disk Drill" and not only
+    /// "com.cleverfiles.cfbackd".
+    var ownerName: String? = nil
+    var ownerPath: String? = nil
 }
 
 // MARK: - Unified notifications (one toast for the whole app)

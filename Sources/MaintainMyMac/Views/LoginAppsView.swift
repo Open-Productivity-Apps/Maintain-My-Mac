@@ -41,8 +41,18 @@ struct LoginAppsView: View {
                     } else {
                         ForEach(grouped, id: \.0) { kind, list in
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(kind.rawValue.uppercased()).font(.caption).fontWeight(.semibold)
-                                    .foregroundStyle(.tertiary).padding(.leading, 4)
+                                HStack(spacing: 6) {
+                                    Text(kind.rawValue.uppercased()).font(Theme.mono(10.5, weight: .medium)).tracking(0.9)
+                                        .foregroundStyle(.secondary)
+                                    HoverInfo(icon: "info.circle") {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Text(kind.rawValue).font(.headline)
+                                            Text(Self.explain(kind)).font(.callout).foregroundStyle(.secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                    }
+                                }
+                                .padding(.leading, 4)
                                 Card(padding: 6) {
                                     VStack(spacing: 2) {
                                         ForEach(list) { item in
@@ -98,7 +108,8 @@ struct LoginAppsView: View {
             IconButton(icon: "arrow.clockwise", help: "Rescan startup items") { state.refreshLoginItems() }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(VisualEffect(material: .underWindowBackground))
+        .background(Theme.canvas)   // the app's own background, not macOS's grey bar
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     private func setAll(_ enabled: Bool) {
@@ -151,6 +162,20 @@ struct LoginAppsView: View {
     }
 }
 
+extension LoginAppsView {
+    /// What each kind of startup item is, in plain words.
+    static func explain(_ kind: LoginItemKind) -> String {
+        switch kind {
+        case .loginItem:
+            return "An app or helper that opens when you log in, as listed in System Settings › General › Login Items."
+        case .launchAgent:
+            return "A small background helper an app installs. macOS starts it when you log in and it runs as you: updaters, sync clients and menu bar helpers are usually agents. Turning one off stops it starting until you turn it back on."
+        case .launchDaemon:
+            return "A background service macOS starts when the Mac starts up, before anyone logs in, with full system rights. Backup tools, VPNs and drivers use daemons. Changing one asks for your password, and some apps stop working properly without theirs."
+        }
+    }
+}
+
 private struct LoginRow: View {
     let item: LoginItem
     let onToggle: (Bool) -> Void
@@ -160,6 +185,7 @@ private struct LoginRow: View {
     private var editable: Bool { !LoginItemsManager.bulkEligible([item]).isEmpty }
 
     private var iconPath: String? {
+        if let owner = item.ownerPath { return owner }
         guard let p = item.program else { return nil }
         if let range = p.range(of: ".app/") { return String(p[..<range.lowerBound]) + ".app" }
         return p
@@ -171,8 +197,13 @@ private struct LoginRow: View {
                 if let iconPath { FileIcon(path: iconPath, size: 28) }
                 else { Image(systemName: "terminal").frame(width: 28, height: 28).foregroundStyle(.secondary) }
                 VStack(alignment: .leading, spacing: 2) {
+                    // The app first, so it's clear what is starting; then its technical name.
+                    if let owner = item.ownerName {
+                        Text(owner).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    }
                     HStack(spacing: 6) {
-                        Text(item.label).fontWeight(.medium).lineLimit(1)
+                        Text(item.label).font(item.ownerName == nil ? .system(size: 13, weight: .medium) : Theme.mono(11))
+                            .foregroundStyle(item.ownerName == nil ? .primary : .secondary).lineLimit(1)
                         if item.isApple {
                             Text("Apple").font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(.secondary.opacity(0.18), in: Rectangle()).foregroundStyle(.secondary)

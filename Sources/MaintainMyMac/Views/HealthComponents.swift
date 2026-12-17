@@ -56,7 +56,7 @@ struct SectionTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Eyebrow(number: number, text: title)
-            Text(subtitle).font(.caption).foregroundStyle(.tertiary)
+            Text(subtitle).font(.caption).foregroundStyle(Theme.faint)
         }
     }
 }
@@ -210,7 +210,7 @@ struct SpecStrip: View {
         FlowLayout(spacing: 6) {
             ForEach(rows) { row in
                 HStack(spacing: 6) {
-                    Text(row.label.uppercased()).font(Theme.mono(9.5, weight: .medium)).tracking(0.8).foregroundStyle(.tertiary)
+                    Text(row.label.uppercased()).font(Theme.mono(9.5, weight: .medium)).tracking(0.8).foregroundStyle(Theme.faint)
                     Text(row.value).font(Theme.mono(11, weight: .semibold)).textSelection(.enabled)
                 }
                 .padding(.horizontal, 9).frame(height: 26)
@@ -279,7 +279,7 @@ struct ScaleBar: View {
             .frame(height: 13)
             HStack {
                 ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                    Text(label.uppercased()).font(Theme.mono(9, weight: .medium)).tracking(0.6).foregroundStyle(.tertiary)
+                    Text(label.uppercased()).font(Theme.mono(9, weight: .medium)).tracking(0.6).foregroundStyle(Theme.faint)
                     if i < labels.count - 1 { Spacer(minLength: 4) }
                 }
             }

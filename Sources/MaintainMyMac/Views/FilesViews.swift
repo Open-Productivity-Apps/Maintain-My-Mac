@@ -46,6 +46,18 @@ enum FileKind: String, CaseIterable, Identifiable {
         if ["pdf", "doc", "docx", "key", "pages", "numbers", "ppt", "pptx", "xls", "xlsx", "psd", "ai", "sketch", "fig"].contains(ext) { return .documents }
         return .other
     }
+
+    var icon: String {
+        switch self {
+        case .all: return "doc.on.doc"
+        case .videos: return "film"
+        case .archives: return "archivebox"
+        case .images: return "opticaldiscdrive"
+        case .audio: return "music.note"
+        case .documents: return "doc.richtext"
+        case .other: return "doc"
+        }
+    }
 }
 
 private struct LargeFilesPane: View {
@@ -67,6 +79,33 @@ private struct LargeFilesPane: View {
     }
     private var chosen: [UserFile] { filtered.filter { selected.contains($0.id) } }
 
+    private var groupedByKind: [(kind: FileKind, files: [UserFile])] {
+        Dictionary(grouping: filtered, by: { FileKind.of($0.url) })
+            .map { (kind: $0.key, files: $0.value.sorted { $0.sizeBytes > $1.sizeBytes }) }
+            .sorted { $0.files.reduce(0) { $0 + $1.sizeBytes } > $1.files.reduce(0) { $0 + $1.sizeBytes } }
+    }
+
+    /// "VIDEOS · 12 files · 38 GB", with a box that ticks the whole group.
+    private func kindHeader(_ kind: FileKind, _ files: [UserFile]) -> some View {
+        let ids = Set(files.map(\.id))
+        let picked = ids.intersection(selected).count
+        return HStack(spacing: 10) {
+            NativeCheckbox(value: picked == ids.count ? .on : picked > 0 ? .mixed : .off) {
+                if picked == ids.count { selected.subtract(ids) } else { selected.formUnion(ids) }
+            }
+            .fixedSize()
+            Image(systemName: kind.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.documentsColor)
+                .frame(width: 22)
+            Text(kind.rawValue.uppercased()).font(Theme.mono(10.5, weight: .semibold)).tracking(0.9)
+            Text("\(files.count) file\(files.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Text(Format.bytes(files.reduce(0) { $0 + $1.sizeBytes })).font(Theme.mono(11, weight: .semibold)).monospacedDigit()
+        }
+        .padding(.horizontal, 10).frame(height: 34)
+        .background(Theme.canvas)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
     var body: some View {
         Group {
             if store.isScanningLarge {
@@ -84,10 +123,17 @@ private struct LargeFilesPane: View {
                     if filtered.isEmpty {
                         EmptyHint(systemImage: "doc.text.magnifyingglass", title: "No files match", subtitle: "Try a smaller size or a different age.")
                     } else {
+                        // Grouped by kind (videos, disk images, archives…), biggest group first.
                         ScrollView {
-                            LazyVStack(spacing: 2) {
-                                ForEach(filtered) { f in
-                                    HoverRow { FileLine(file: f, selected: selected.contains(f.id), showAge: true) { toggle(f) } }
+                            LazyVStack(spacing: 2, pinnedViews: [.sectionHeaders]) {
+                                ForEach(groupedByKind, id: \.kind) { group in
+                                    Section {
+                                        ForEach(group.files) { f in
+                                            HoverRow { FileLine(file: f, selected: selected.contains(f.id), showAge: true) { toggle(f) } }
+                                        }
+                                    } header: {
+                                        kindHeader(group.kind, group.files)
+                                    }
                                 }
                             }
                             .padding(12)
@@ -164,7 +210,7 @@ private struct FileLine: View {
             }
             Spacer(minLength: 8)
             if showAge {
-                Text("Opened \(Format.relativeDate(FileOps.lastOpened(file.url)))").font(.caption).foregroundStyle(.tertiary)
+                Text("Opened \(Format.relativeDate(FileOps.lastOpened(file.url)))").font(.caption).foregroundStyle(Theme.faint)
             }
             Text(Format.bytes(file.sizeBytes)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit().frame(minWidth: 70, alignment: .trailing)
             IconButton(icon: "magnifyingglass", help: "Show in Finder") { FileOps.reveal(file.url) }

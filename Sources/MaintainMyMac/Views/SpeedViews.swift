@@ -11,14 +11,14 @@ struct MaintenanceView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                list.frame(width: 330)
+                list.frame(width: 350)
                 Rectangle().fill(Theme.line).frame(width: 1)
                 detail.frame(maxWidth: .infinity)
             }
             ModuleBottomBar {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(store.selectedCount) task\(store.selectedCount == 1 ? "" : "s") selected").font(.system(size: 15, weight: .semibold))
-                    Text("\(store.dueCount) due · tasks marked 🔒 ask for your password once")
+                    (Text("\(store.dueCount) due · tasks marked ") + Text(Image(systemName: "lock.fill")) + Text(" ask for your password once"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } trailing: {
@@ -53,8 +53,15 @@ struct MaintenanceView: View {
                             GroupIcon(icon: t.icon, tint: t.tint, size: 30)
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 4) {
-                                    Text(t.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                                    if t.needsAdmin { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.tertiary) }
+                                    Text(t.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if t.needsAdmin {
+                                        // Red: asks for your password. Green and open: you gave it this session.
+                                        Image(systemName: store.adminGranted ? "lock.open.fill" : "lock.fill")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(store.adminGranted ? Theme.pressureGreen : Theme.pressureRed)
+                                            .help(store.adminGranted ? "Your password was given this session" : "Asks for your password")
+                                    }
                                 }
                                 Text(statusText(t)).font(.caption).foregroundStyle(statusColor(t)).lineLimit(1)
                             }
@@ -201,7 +208,7 @@ private struct UpdateRow: View {
                 Text(update.name).font(.system(size: 13.5, weight: .semibold))
                 HStack(spacing: 6) {
                     Text(update.installed).foregroundStyle(.secondary)
-                    Image(systemName: "arrow.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                    Image(systemName: "arrow.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
                     Text(update.available).foregroundStyle(Theme.appsColor).fontWeight(.semibold)
                 }
                 .font(.system(size: 12)).monospacedDigit()

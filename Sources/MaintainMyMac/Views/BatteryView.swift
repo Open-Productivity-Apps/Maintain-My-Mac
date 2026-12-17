@@ -193,7 +193,7 @@ struct BatteryView: View {
                 Text(now).font(Theme.display(16))
             }
             if battery.history.count < 2 {
-                Text("Collecting readings…").font(.caption).foregroundStyle(.tertiary)
+                Text("Collecting readings…").font(.caption).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, minHeight: 130)
             } else {
                 chart()
@@ -245,7 +245,7 @@ struct BatteryView: View {
 
     private func settingValue(_ source: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(source.uppercased()).font(Theme.mono(9, weight: .medium)).tracking(0.6).foregroundStyle(.tertiary)
+            Text(source.uppercased()).font(Theme.mono(9, weight: .medium)).tracking(0.6).foregroundStyle(Theme.faint)
             Text(value).font(Theme.mono(11.5, weight: .semibold))
                 .foregroundStyle(value == "On" || value == "Yes" ? Theme.pressureGreen : value == "—" ? Color.secondary : Theme.ink)
         }

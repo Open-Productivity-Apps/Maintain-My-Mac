@@ -28,6 +28,21 @@ enum WindowRouter {
     /// The main window's smallest size, which is also the size it opens at.
     static let minimumSize = NSSize(width: 1060, height: 700)
 
+    private static func zoomedMinimum(_ zoom: Double) -> NSSize {
+        NSSize(width: (minimumSize.width * zoom).rounded(), height: (minimumSize.height * zoom).rounded())
+    }
+
+    /// Larger text zooms the whole window, so its smallest size grows with it and nothing is clipped.
+    static func applyZoom(_ zoom: Double) {
+        guard let window = mainWindow else { return }
+        let size = zoomedMinimum(zoom)
+        window.contentMinSize = size
+        let current = window.contentLayoutRect.size
+        if current.width < size.width || current.height < size.height {
+            window.setContentSize(NSSize(width: max(current.width, size.width), height: max(current.height, size.height)))
+        }
+    }
+
     /// Called by `MainWindowAccessor` once the main window exists.
     static func adopt(_ window: NSWindow) {
         guard window !== mainWindow else { return }
@@ -36,7 +51,9 @@ enum WindowRouter {
         // the window was last closed.
         window.isRestorable = false
         window.setFrameAutosaveName("")
-        window.setContentSize(minimumSize)
+        let size = zoomedMinimum(LiveTheme.a11y.zoom)
+        window.contentMinSize = size
+        window.setContentSize(size)
         window.center()
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,

@@ -44,7 +44,17 @@ struct Palette: Identifiable {
                      line: .hex(0xF2F1EE, alpha: 0.11), lineStrong: .hex(0xF2F1EE, alpha: 0.24),
                      ink: .hex(0xF2F1EE), accent: .hex(0xF23A62), fill: .hex(0xD6153F), onFill: .hex(0xFFFFFF)))
 
-    static let all: [Palette] = [original] + mybi
+    /// The site's Classic colours: the blue of its first version.
+    static let classic = Palette(
+        id: "classic", name: "Classic", author: "isiddharthasharma",
+        summary: "The blue of the first version of isiddharthasharma's site.",
+        swatches: [0x1D4ED8, 0x3B82F6, 0x60A5FA, 0xDBEAFE, 0x070D1A],
+        light: .mybi(bg: 0xF5F9FF, surface: 0xFFFFFF, surface2: 0xE6EFFB, border: 0xD3DEEE, borderStrong: 0x9DB4D3,
+                     text: 0x0A1525, accent: 0x2563EB, selected: 0x2563EB, selectedText: 0xFFFFFF),
+        dark: .mybi(bg: 0x070D1A, surface: 0x0F1728, surface2: 0x0D1424, border: 0x1D2536, borderStrong: 0x3B4A68,
+                    text: 0xE6EDF7, accent: 0x60A5FA, selected: 0x2563EB, selectedText: 0xFFFFFF))
+
+    static let all: [Palette] = [original, classic] + mybi
 
     static func named(_ id: String?) -> Palette { all.first { $0.id == id } ?? original }
 
@@ -66,12 +76,60 @@ extension NSAppearance {
 }
 
 extension Color {
-    /// A token of the active palette, resolved for light or dark each time it draws.
+    /// A token of the active palette, resolved for light or dark each time it draws. High contrast
+    /// strengthens the hairlines.
     static func palette(_ key: KeyPath<Palette.Tokens, NSColor>) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            Palette.active.tokens(dark: appearance.isDark)[keyPath: key]
+            let tokens = Palette.active.tokens(dark: appearance.isDark)
+            if LiveTheme.a11y.contrast {
+                if key == \Palette.Tokens.line { return tokens.lineStrong }
+                if key == \Palette.Tokens.lineStrong { return tokens.ink.withAlphaComponent(0.75) }
+            }
+            return tokens[keyPath: key]
         })
     }
+}
+
+/// The look, after isiddharthasharma's site: shapes, buttons and background. Colours are a
+/// separate choice; each look starts on its own palette until another is picked.
+enum Look: String, CaseIterable, Identifiable, Codable {
+    case modern, classic, frutiger
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .modern: return "Modern"; case .classic: return "Classic"; case .frutiger: return "Frutiger Aero" }
+    }
+    var summary: String {
+        switch self {
+        case .modern: return "Square, hairline edges, monospaced labels."
+        case .classic: return "Rounded corners and soft panels."
+        case .frutiger: return "Glossy buttons, glass panels and a sky behind everything."
+        }
+    }
+    var palette: String {
+        switch self { case .modern: return "original"; case .classic: return "classic"; case .frutiger: return "frutiger-aero-1" }
+    }
+    var radius: CGFloat {
+        switch self { case .modern: return 0; case .classic: return 7; case .frutiger: return 12 }
+    }
+}
+
+/// Accessibility choices, after the site's Accessibility panel.
+struct A11y: Codable, Hashable {
+    var zoom: Double = 1            // 1, 1.125, 1.25
+    var contrast = false
+    var saturation: Double = 1      // 1, 0.35, 0
+    var invert = false
+    var cvd: String? = nil          // "protan", "deutan", "tritan"
+    var reduceMotion = false
+    var showFocus = false
+    var typeface = "default"        // "default", "plain", "rounded"
+}
+
+/// What colour providers and fonts read while drawing, from any thread.
+enum LiveTheme {
+    nonisolated(unsafe) static var look: Look = Look(rawValue: UserDefaults.standard.string(forKey: ThemeStore.lookKey) ?? "") ?? .modern
+    nonisolated(unsafe) static var a11y: A11y = UserDefaults.standard.data(forKey: ThemeStore.a11yKey)
+        .flatMap { try? JSONDecoder().decode(A11y.self, from: $0) } ?? A11y()
 }
 
 /// The person's theme: light, dark or the system's, and the colour palette. Both are remembered.
@@ -80,6 +138,8 @@ final class ThemeStore: ObservableObject {
     static let shared = ThemeStore()
     nonisolated static let paletteKey = "palette"
     nonisolated static let modeKey = "appearance"
+    nonisolated static let lookKey = "look"
+    nonisolated static let a11yKey = "accessibility"
 
     enum Mode: String, CaseIterable, Identifiable {
         case system, light, dark
@@ -107,12 +167,31 @@ final class ThemeStore: ObservableObject {
     @Published var mode: Mode {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: Self.modeKey); applyMode() }
     }
+    /// A look keeps the colours you picked; one still on the old look's own colours follows along.
+    @Published var look: Look {
+        didSet {
+            UserDefaults.standard.set(look.rawValue, forKey: Self.lookKey)
+            LiveTheme.look = look
+            if paletteID == oldValue.palette { paletteID = look.palette }
+        }
+    }
+    @Published var a11y: A11y {
+        didSet {
+            LiveTheme.a11y = a11y
+            if let data = try? JSONEncoder().encode(a11y) { UserDefaults.standard.set(data, forKey: Self.a11yKey) }
+            WindowRouter.applyZoom(a11y.zoom)
+        }
+    }
+    /// Views rebuild when any of these change: colours resolve as views are built.
+    var renderKey: String { "\(paletteID)|\(look.rawValue)|\(a11y.hashValue)" }
 
     var palette: Palette { Palette.named(paletteID) }
 
     private init() {
         paletteID = Palette.active.id
         mode = Mode(rawValue: UserDefaults.standard.string(forKey: Self.modeKey) ?? "") ?? .system
+        look = LiveTheme.look
+        a11y = LiveTheme.a11y
     }
 
     func applyMode() { NSApp.appearance = mode.appearance }
@@ -124,6 +203,41 @@ struct Themed<Content: View>: View {
     @ObservedObject private var theme = ThemeStore.shared
     @ViewBuilder let content: () -> Content
     var body: some View {
-        content().id(theme.paletteID).tint(Theme.accent)
+        content().id(theme.renderKey).tint(Theme.accent).modifier(AccessibleRoot())
+    }
+}
+
+/// The accessibility choices that apply to a whole window: zoom, saturation, inverted colours,
+/// focus rings and motion.
+struct AccessibleRoot: ViewModifier {
+    @ObservedObject private var theme = ThemeStore.shared
+    func body(content: Content) -> some View {
+        let a = theme.a11y
+        let reduce = a.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        content
+            .modifier(Zoom(scale: a.zoom))
+            .saturation(a.saturation)
+            .modifier(Invert(on: a.invert))
+            .focusEffectDisabled(!a.showFocus)
+            .transaction { t in if reduce { t.animation = nil; t.disablesAnimations = true } }
+    }
+
+    private struct Zoom: ViewModifier {
+        let scale: Double
+        func body(content: Content) -> some View {
+            if scale == 1 { content } else {
+                GeometryReader { geo in
+                    content
+                        .frame(width: geo.size.width / scale, height: geo.size.height / scale)
+                        .scaleEffect(scale, anchor: .topLeading)
+                }
+            }
+        }
+    }
+    private struct Invert: ViewModifier {
+        let on: Bool
+        func body(content: Content) -> some View {
+            if on { content.colorInvert().hueRotation(.degrees(180)) } else { content }
+        }
     }
 }

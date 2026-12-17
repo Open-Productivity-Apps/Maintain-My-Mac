@@ -22,20 +22,34 @@ enum Theme {
     static let lineStrong = Color.palette(\.lineStrong)
     /// Text colour.
     static let ink = Color.palette(\.ink)
+    /// Quiet text (captions, labels, hints). macOS's tertiary grey is too pale on a light
+    /// background to read, so this stays at a readable contrast; higher with Increase contrast.
+    static var faint: Color { ink.opacity(LiveTheme.a11y.contrast ? 0.78 : 0.6) }
     /// Primary buttons and selections (the selected page, the selected tab), and the text on them.
     static let fill = Color.palette(\.fill)
     static let onFill = Color.palette(\.onFill)
 
     // MARK: Type
 
-    /// Headlines: SF Pro's expanded width, bold and tightly tracked.
+    /// Headlines: SF Pro's expanded width, bold, for large headings only. Below 26 pt the wide
+    /// face looks coarse and spread out, so smaller titles use the standard width, semibold.
     static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight).width(.expanded)
+        if LiveTheme.a11y.typeface == "rounded" { return .system(size: size, weight: weight, design: .rounded) }
+        return size >= 26 ? .system(size: size, weight: weight).width(.expanded)
+                          : .system(size: size, weight: weight == .bold ? .semibold : weight)
     }
-    /// Labels, buttons, numbers in the margins.
+    /// Labels, buttons, numbers in the margins. Accessibility can swap the monospaced face for the
+    /// plain or rounded one, which some people find easier to read.
     static func mono(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+        switch LiveTheme.a11y.typeface {
+        case "plain": return .system(size: size + 0.5, weight: weight)
+        case "rounded": return .system(size: size + 0.5, weight: weight, design: .rounded)
+        default: return .system(size: size, weight: weight, design: .monospaced)
+        }
     }
+
+    /// Corner radius of the current look: square for Modern, rounded for Classic and Frutiger Aero.
+    static var radius: CGFloat { LiveTheme.look.radius }
 
     // MARK: Meaning
 
@@ -56,10 +70,18 @@ enum Theme {
     static let otherColor = Color(nsColor: .systemGray).opacity(0.55)
     static let freeColor = Color(light: 0x101014, dark: 0xF2F1EE, lightAlpha: 0.08, darkAlpha: 0.08)
 
-    // Status
-    static let pressureGreen = Color(nsColor: .systemGreen)
-    static let pressureYellow = Color(nsColor: .systemYellow)
-    static let pressureRed = Color(nsColor: .systemRed)
+    // Status. With colour-blind correction on, these become Okabe-Ito's colour-blind-safe set
+    // (bluish green, orange, vermilion), which stay apart for protan, deutan and tritan vision.
+    static let pressureGreen = status(.systemGreen, safe: 0x009E73)
+    static let pressureYellow = status(.systemYellow, safe: 0xE69F00)
+    static let pressureRed = status(.systemRed, safe: 0xD55E00)
+
+    private static func status(_ normal: NSColor, safe: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { _ in
+            guard LiveTheme.a11y.cvd != nil else { return normal }
+            return .hex(safe)
+        })
+    }
 
     static func cardBackground(_ scheme: ColorScheme) -> Color { raised }
 }
@@ -97,9 +119,10 @@ struct Card<Content: View>: View {
 struct Panel: ViewModifier {
     var cornerRadius: CGFloat = 0
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
         content
-            .background(Rectangle().fill(Theme.raised))
-            .overlay(Rectangle().strokeBorder(Theme.line, lineWidth: 1))
+            .background(shape.fill(LiveTheme.look == .frutiger ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Theme.raised)))
+            .overlay(shape.strokeBorder(Theme.line, lineWidth: 1))
     }
 }
 
@@ -110,9 +133,32 @@ struct GlassCard: ViewModifier {
     func body(content: Content) -> some View { content.modifier(Panel(cornerRadius: cornerRadius)) }
 }
 
-/// The plain window canvas.
+/// The window canvas: plain for Modern and Classic; for Frutiger Aero a sky gradient with soft
+/// glossy bubbles, after the site's Frutiger Aero theme.
 struct AppBackground: View {
-    var body: some View { Theme.canvas.ignoresSafeArea() }
+    var body: some View {
+        if LiveTheme.look == .frutiger {
+            ZStack {
+                LinearGradient(colors: [Theme.canvas, Theme.accent.opacity(0.18), Theme.canvas],
+                               startPoint: .top, endPoint: .bottom)
+                GeometryReader { geo in
+                    ForEach(0..<7, id: \.self) { i in
+                        let d = CGFloat([180, 90, 140, 60, 220, 110, 70][i])
+                        Circle()
+                            .fill(RadialGradient(colors: [Color.white.opacity(0.35), Theme.accent.opacity(0.10), .clear],
+                                                 center: .init(x: 0.35, y: 0.3), startRadius: 2, endRadius: d * 0.6))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                            .frame(width: d, height: d)
+                            .position(x: geo.size.width * [0.08, 0.3, 0.62, 0.85, 0.95, 0.45, 0.18][i],
+                                      y: geo.size.height * [0.85, 0.15, 0.78, 0.3, 0.92, 0.5, 0.4][i])
+                    }
+                }
+            }
+            .ignoresSafeArea()
+        } else {
+            Theme.canvas.ignoresSafeArea()
+        }
+    }
 }
 
 /// Small monospaced label above a section or card, e.g. "02 / PROTECTION".
@@ -122,7 +168,7 @@ struct Eyebrow: View {
     var body: some View {
         HStack(spacing: 5) {
             if let number {
-                Text(String(format: "%02d", number)).foregroundStyle(.tertiary)
+                Text(String(format: "%02d", number)).foregroundStyle(Theme.faint)
                 Text("/").foregroundStyle(.quaternary)
             }
             Text(text.uppercased()).foregroundStyle(.secondary)
@@ -143,7 +189,7 @@ struct SectionRule: View {
             Eyebrow(number: number, text: text)
             Spacer()
             if let trailing {
-                Text(trailing.uppercased()).font(Theme.mono(10.5)).tracking(1).foregroundStyle(.tertiary).lineLimit(1)
+                Text(trailing.uppercased()).font(Theme.mono(10.5)).tracking(1).foregroundStyle(Theme.faint).lineLimit(1)
             }
         }
     }

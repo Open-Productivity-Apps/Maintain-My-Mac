@@ -11,51 +11,85 @@ struct AboutView: View {
     private let systemTools = ["diskutil", "tmutil", "mdutil", "dscacheutil", "lsregister", "qlmanage", "atsutil",
                                "periodic", "tccutil", "launchctl", "osascript"]
 
+    var close: () -> Void = {}
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Head: the mark, the name and the exact version, like MyBI's About.
             HStack(alignment: .center, spacing: 16) {
-                AppMark(size: 60)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Maintain My Mac").font(Theme.display(22))
-                    Text(AppInfo.versionLabel).font(Theme.mono(11.5)).foregroundStyle(.secondary)
+                AppMark(size: 64)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Maintain My Mac").font(Theme.display(26))
+                    Text("Version \(AppInfo.version ?? "—")\(AppInfo.build.map { " (Build \($0))" } ?? "")")
+                        .font(Theme.mono(11.5)).foregroundStyle(.secondary)
                 }
+                Spacer()
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .overlay(Rectangle().strokeBorder(Theme.line, lineWidth: 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plainHand)
+                .keyboardShortcut(.cancelAction)
+                .help("Close (Esc)")
             }
-            Text("A free, open-source cleaner for your Mac. Everything runs on this Mac: no accounts, no telemetry. It only goes online when you ask the Updater to check for app updates.")
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 18)
+            .padding(.horizontal, 30).padding(.top, 26).padding(.bottom, 16)
 
-            CreditSection(number: 1, title: "Author") {
-                Text("Siddharth Sharma").font(Theme.display(17))
-            }
-            CreditSection(number: 2, title: "Built with") {
-                Tags(items: builtWith)
-            }
-            CreditSection(number: 3, title: "macOS tools it runs") {
-                VStack(alignment: .leading, spacing: 9) {
-                    Tags(items: systemTools, commands: true)
-                    Text("Maintenance, privacy and threat checks call Apple's own command-line tools.")
-                        .font(.caption).foregroundStyle(.tertiary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Facts, as a definition list.
+                    VStack(spacing: 0) {
+                        fact("Product", "Maintain My Mac, an open-source Mac cleaner")
+                        fact("Author", "Siddharth Sharma")
+                        fact("Licence", "MIT")
+                        fact("Copyright", "© 2026 The Maintain My Mac Contributors")
+                        fact("Privacy", "Runs on this Mac. No accounts, no telemetry. It goes online only when you ask App Updater or Dependencies Updater to check.")
+                    }
+                    .overlay(Rectangle().strokeBorder(Theme.line, lineWidth: 1))
+
+                    WhatsNewSection().padding(.top, 22)
+
+                    CreditSection(number: 1, title: "Built with") { Tags(items: builtWith) }
+                    CreditSection(number: 2, title: "macOS tools it runs") {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Tags(items: systemTools, commands: true)
+                            Text("Maintenance, privacy and threat checks call Apple's own command-line tools.")
+                                .font(.caption).foregroundStyle(Theme.faint)
+                        }
+                    }
+                    CreditSection(number: 3, title: "Themes") {
+                        Text("Colour palettes from MyBI. Okabe-Ito by Masataka Okabe and Kei Ito.")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .padding(.horizontal, 30)
             }
-            CreditSection(number: 4, title: "Themes") {
-                Text("Colour palettes from MyBI. Okabe-Ito by Masataka Okabe and Kei Ito.")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .scrollIndicators(.never)
 
             HStack(spacing: 8) {
                 GhostButton(title: "GitHub", icon: "arrow.up.right") { NSWorkspace.shared.open(AppInfo.repository) }
                 GhostButton(title: "Release Notes", icon: "arrow.up.right") { NSWorkspace.shared.open(AppInfo.releases) }
                 Spacer(minLength: 8)
-                Text("MIT LICENSE").font(Theme.mono(10.5)).tracking(1).foregroundStyle(.tertiary)
+                Text("MIT LICENSE").font(Theme.mono(10.5)).tracking(1).foregroundStyle(Theme.faint)
             }
-            .padding(.top, 28)
+            .padding(.horizontal, 30).padding(.top, 18).padding(.bottom, 24)
         }
-        .padding(.horizontal, 30).padding(.top, 46).padding(.bottom, 26)
-        .frame(width: 500)
-        .background(WindowDragArea())
-        .background(AppBackground())
+        .frame(width: 560)
+        .background(Theme.canvas)
+        .overlay(Rectangle().strokeBorder(Theme.lineStrong, lineWidth: 1))
+    }
+
+    private func fact(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(label.uppercased()).font(Theme.mono(10, weight: .medium)).tracking(0.9).foregroundStyle(Theme.faint)
+                .frame(width: 84, alignment: .leading)
+            Text(value).font(.system(size: 12.5)).frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 }
 
@@ -98,7 +132,7 @@ private struct Tags: View {
 /// Settings: light, dark or the system's appearance, and the colour theme.
 /// Settings, shown as a popup over the main window (⌘, or the gear in the top bar).
 struct SettingsView: View {
-    enum Tab: Hashable { case general, themes }
+    enum Tab: Hashable { case general, appearance, accessibility }
     var close: () -> Void = {}
 
     @ObservedObject private var theme = ThemeStore.shared
@@ -121,7 +155,8 @@ struct SettingsView: View {
                 Text("Settings").font(Theme.display(22))
                 Spacer()
                 Segmented(items: [.init(value: .general, title: "General", icon: "gearshape"),
-                                  .init(value: .themes, title: "Themes", icon: "paintpalette")],
+                                  .init(value: .appearance, title: "Appearance", icon: "paintpalette"),
+                                  .init(value: .accessibility, title: "Accessibility", icon: "accessibility")],
                           selection: $tab)
                     .fixedSize()
                 Button(action: close) {
@@ -140,7 +175,8 @@ struct SettingsView: View {
             ScrollView {
                 switch tab {
                 case .general: general
-                case .themes: themes
+                case .appearance: appearance
+                case .accessibility: accessibility
                 }
             }
             .scrollIndicators(.never)
@@ -160,8 +196,10 @@ struct SettingsView: View {
                                detail: "Closing the window leaves Maintain My Mac in the menu bar, so alerts keep coming.",
                                isOn: $keepRunning)
                     SettingRow(title: "Open at login",
-                               detail: "Starts quietly in the menu bar when you log in.",
+                               detail: AppState.canOpenAtLogin ? "Starts quietly in the menu bar when you log in."
+                                                               : "Available in the installed app, not in a development build.",
                                isOn: Binding(get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
+                        .disabled(!AppState.canOpenAtLogin)
                     SettingRow(title: "Memory alerts",
                                detail: "When memory pressure stays elevated, with the apps using the most and a way to free it up.",
                                isOn: $memoryAlerts)
@@ -181,7 +219,8 @@ struct SettingsView: View {
             }
             CreditSection(number: 2, title: "Top bar") {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: -1) {
+                    // Each reading switches on and off by itself, so they sit apart rather than as one choice.
+                    HStack(spacing: 8) {
                         ChoiceButton(title: "CPU", selected: showCPU, width: 86) { showCPU.toggle() }
                         ChoiceButton(title: "Memory", selected: showMemory, width: 86) { showMemory.toggle() }
                         ChoiceButton(title: "Storage", selected: showStorage, width: 86) { showStorage.toggle() }
@@ -198,11 +237,41 @@ struct SettingsView: View {
                         }
                     }
                     Text("Live readings next to the page path. Bars run along the bottom of each reading; Fill shades the whole reading to its level.")
-                        .font(.caption).foregroundStyle(.tertiary)
+                        .font(.caption).foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            CreditSection(number: 3, title: "Appearance") {
+        }
+    }
+
+    private var appearance: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CreditSection(number: 1, title: "Theme") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(Look.allCases) { look in
+                            LookCard(look: look, selected: theme.look == look) { theme.look = look }
+                        }
+                    }
+                    Text("The look: shapes, buttons and background. Colours are chosen separately below.")
+                        .font(.caption).foregroundStyle(Theme.faint)
+                }
+            }
+            CreditSection(number: 2, title: "Colours") {
+                VStack(alignment: .leading, spacing: 10) {
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(Palette.all) { palette in
+                            PaletteCard(palette: palette, selected: theme.paletteID == palette.id) {
+                                theme.paletteID = palette.id
+                            }
+                        }
+                    }
+                    Text("Original and Classic are from isiddharthasharma's site; the rest are MyBI's palettes, including Frutiger Aero. Each has a light and a dark version, and works with any theme.")
+                        .font(.caption).foregroundStyle(Theme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            CreditSection(number: 3, title: "Mode") {
                 HStack(spacing: -1) {
                     ForEach(ThemeStore.Mode.allCases) { mode in
                         ModeButton(mode: mode, selected: theme.mode == mode) { theme.mode = mode }
@@ -212,21 +281,95 @@ struct SettingsView: View {
         }
     }
 
-    private var themes: some View {
-        CreditSection(number: 1, title: "Themes") {
-            VStack(alignment: .leading, spacing: 10) {
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(Palette.all) { palette in
-                        PaletteCard(palette: palette, selected: theme.paletteID == palette.id) {
-                            theme.paletteID = palette.id
-                        }
-                    }
+    private var accessibility: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CreditSection(number: 1, title: "Text and reading") {
+                VStack(alignment: .leading, spacing: 12) {
+                    choice("Text size", [("Default", 1.0), ("Large", 1.125), ("Larger", 1.25)], theme.a11y.zoom) { theme.a11y.zoom = $0 }
+                    choice("Typeface", [("Default", "default"), ("Plain", "plain"), ("Rounded", "rounded")], theme.a11y.typeface) { theme.a11y.typeface = $0 }
+                    Text("Text size zooms the whole window, so the window grows with it. Plain and Rounded replace the monospaced labels.")
+                        .font(.caption).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Original is Maintain My Mac's own. The others are MyBI's palettes; each has a light and a dark version.")
-                    .font(.caption).foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
+            CreditSection(number: 2, title: "Colour") {
+                VStack(alignment: .leading, spacing: 12) {
+                    choice("Contrast", [("Default", false), ("High", true)], theme.a11y.contrast) { theme.a11y.contrast = $0 }
+                    choice("Colour-blind correction", [("Off", nil), ("Protan", "protan"), ("Deutan", "deutan"), ("Tritan", "tritan")], theme.a11y.cvd) { theme.a11y.cvd = $0 }
+                    choice("Saturation", [("Default", 1.0), ("Low", 0.35), ("Greyscale", 0.0)], theme.a11y.saturation) { theme.a11y.saturation = $0 }
+                    choice("Invert colours", [("Off", false), ("On", true)], theme.a11y.invert) { theme.a11y.invert = $0 }
+                    Text("Colour-blind correction swaps red, green and yellow for Okabe-Ito colours that stay apart for each type of colour vision.")
+                        .font(.caption).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            CreditSection(number: 3, title: "Motion and focus") {
+                VStack(alignment: .leading, spacing: 12) {
+                    choice("Motion", [("System", false), ("Reduced", true)], theme.a11y.reduceMotion) { theme.a11y.reduceMotion = $0 }
+                    choice("Focus ring", [("Hidden", false), ("Shown", true)], theme.a11y.showFocus) { theme.a11y.showFocus = $0 }
+                    HStack {
+                        Text("Pointer size, VoiceOver and more are in macOS's own settings.").font(.caption).foregroundStyle(Theme.faint)
+                        Spacer()
+                        Button("System Settings") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension") { NSWorkspace.shared.open(url) }
+                        }
+                        .buttonStyle(CraftButtonStyle(kind: .secondary(destructive: false)))
+                    }
+                    Button("Reset accessibility") { theme.a11y = A11y() }
+                        .buttonStyle(CraftButtonStyle(kind: .secondary(destructive: false)))
+                }
             }
         }
+    }
+
+    /// A label and a joined row of options, the selected one filled.
+    private func choice<V: Equatable>(_ label: String, _ options: [(String, V)], _ current: V, set: @escaping (V) -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(label).font(.system(size: 12.5, weight: .medium)).frame(width: 170, alignment: .leading)
+            HStack(spacing: -1) {
+                ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                    ChoiceButton(title: option.0, selected: option.1 == current, width: 92) { set(option.1) }
+                }
+            }
+        }
+    }
+}
+
+/// A theme: a small drawing of its shape and finish, its name and a line about it.
+private struct LookCard: View {
+    let look: Look
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    if look == .frutiger {
+                        LinearGradient(colors: [Color(red: 0.75, green: 0.9, blue: 1), Color(red: 0.88, green: 0.97, blue: 0.86)],
+                                       startPoint: .top, endPoint: .bottom)
+                    } else {
+                        Theme.sunken
+                    }
+                    RoundedRectangle(cornerRadius: look.radius * 0.6, style: .continuous)
+                        .fill(look == .classic ? Color(red: 0.15, green: 0.39, blue: 0.92) : look == .frutiger ? Color(red: 0, green: 0.4, blue: 0.7) : Theme.fill)
+                        .overlay {
+                            if look == .frutiger {
+                                RoundedRectangle(cornerRadius: look.radius * 0.6, style: .continuous)
+                                    .fill(LinearGradient(colors: [.white.opacity(0.5), .clear], startPoint: .top, endPoint: .center))
+                            }
+                        }
+                        .frame(width: 70, height: 20)
+                }
+                .frame(height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: look.radius * 0.5, style: .continuous))
+                Text(look.title).font(.system(size: 12.5, weight: .semibold))
+                Text(look.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
+            .overlay(Rectangle().strokeBorder(selected ? Theme.fill : Theme.line, lineWidth: selected ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plainHand)
     }
 }
 
@@ -329,7 +472,7 @@ private struct PaletteCard: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(palette.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         Text(palette.author.uppercased()).font(Theme.mono(9.5)).tracking(0.8)
-                            .foregroundStyle(.tertiary).lineLimit(1)
+                            .foregroundStyle(Theme.faint).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     if selected {

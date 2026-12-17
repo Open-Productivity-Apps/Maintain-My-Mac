@@ -65,17 +65,18 @@
 | **App Permissions** | Finds privacy permissions you no longer need: ones switched off in System Settings, ones held by apps you haven't opened in 6+ months, and entries left behind by deleted apps. Resets them the way the − button in System Settings does. |
 | **Threat Check** | Audits everything that starts automatically (launch agents and daemons, cron jobs) and the code signatures of your apps. Flags tampered or unsigned programs, scripts that download and run code, items that pose as Apple, and startup items left behind by uninstalled apps. |
 | **Maintenance** | Flush DNS, reindex Spotlight, rebuild Launch Services, reset QuickLook, clear font caches, thin Time Machine snapshots, verify the startup disk, reset home-folder permissions, run macOS's periodic scripts and speed up Mail. Tasks that need admin rights share one password prompt. |
-| **Login Items** | Turns launch agents and daemons on or off, or removes them, one by one or all at once. Apple's own items are never touched. |
-| **Memory** | Live RAM composition, swap, pressure history and leak detection. **Free Up Memory** lists every app with its helper processes and quits or reopens the ones you pick, then shows how much app memory, compressed memory and swap came back. |
-| **Battery** | Condition and maximum capacity as System Settings reports them, cycle count against the battery's rating, charge, power draw, time left, temperature and charger. Lists the apps using significant energy, and gives care advice that follows the readings. |
-| **Updater** | Finds newer versions from each app's own update feed (Sparkle), the Mac App Store and Homebrew casks, when you press Check. Homebrew apps upgrade in place. |
-| **Uninstaller** | Removes an app together with its support files, or **resets** it (clears its data and keeps the app). Filters for apps you haven't used in 3+ months. **Leftovers** finds files of apps that were deleted without an uninstaller. |
-| **Large & Old Files** | Big files filtered by size, age and kind, and a **Downloads** review. |
+| **Login Items** | Shows which app each launch agent and daemon belongs to, explains what agents and daemons are, and turns them on or off or removes them, one by one or all at once. Apple's own items are never touched. |
+| **Memory** | Live RAM composition, swap, pressure history and leak detection, with an illustrated explanation of each reading. Explains why swap stays after memory is freed. **Free Up Memory** lists every app with its helper processes and quits or reopens the ones you pick, then shows how much app memory, compressed memory and swap came back. |
+| **App Updater** | Finds newer versions from each app's own update feed (Sparkle), the Mac App Store and Homebrew casks, when you press Check. Homebrew apps upgrade in place. |
+| **Dependencies Updater** | Finds outdated Homebrew formulae and casks and global npm packages, and updates the ones you pick. Python virtual environments and conda environments are listed separately; updating one asks first, with a 7-second pause so the warning gets read. |
+| **Uninstaller** | Search apps or companies, filter by company (all of Microsoft's apps at once), hide system apps or show ones unused for 3+ months, and sort by last used, name or size. Each app shows its share of the disk. Removes an app together with its support files, or **resets** it (clears its data and keeps the app). App Store apps go through Finder, which asks for your password. **Leftovers** finds files of apps that were deleted without an uninstaller. |
+| **Large & Old Files** | Big files filtered by size, age and kind, grouped by type, and a **Downloads** review. |
 | **Duplicates** | Byte-for-byte identical files. When one copy is in Downloads and another is filed elsewhere, the download is ticked; otherwise the oldest copy is kept. |
 | **Storage Map** | Each folder as a bubble sized by the space it takes, next to a list. Click a bubble to go deeper; tick what you don't need. |
 | **Shredder** | Overwrites files with random data before deleting them. |
 | **Menu bar** | Live CPU, memory, disk, network and battery health, with Checkup and Free RAM one click away. |
 | **Alerts** | With the window closed, the app keeps running in the menu bar and tells you when memory pressure stays high (with the apps using the most and **Free Up Memory**) or when junk passes a size you choose (with **Clean Now** and **Review**). It can open at login, and every alert can be switched off in Settings. |
+| **Settings** | Themes after isiddharthasharma's site (Modern, Classic, Frutiger Aero) with separate colour palettes from MyBI, light or dark mode, and accessibility: text size, contrast, colour-blind correction, saturation, inverted colours, typeface, reduced motion and focus rings. |
 
 ## Safety first
 
@@ -84,7 +85,7 @@
 - **Careful defaults.** Only cookies you haven't used for a month are ticked, and only history older than a month. Bookmarks, all-cookies, device backups, Xcode archives, simulators and caches over 5 GB are listed but left unticked. Before old cookies or history are removed from a browser's database, a copy of it goes to the Trash.
 - **Never touched:** saved passwords, open tabs, system files, and anything protected by System Integrity Protection.
 - **Honest about limits.** Threat Check is a heuristic audit of how Mac malware persists, not a virus-signature database. On SSDs, the Shredder can't guarantee that old copies of blocks are gone; FileVault keeps those encrypted.
-- **No accounts, no telemetry.** Everything runs on your Mac. The only network requests are update checks you start on the Updater page, sent to each app's own update feed, Apple's public App Store lookup and Homebrew.
+- **No accounts, no telemetry.** Everything runs on your Mac. It goes online only when you press Check in App Updater or Dependencies Updater: App Updater asks each app's own update feed, Apple's public App Store lookup and Homebrew; Dependencies Updater asks Homebrew, npm and PyPI.
 
 ## Requirements
 

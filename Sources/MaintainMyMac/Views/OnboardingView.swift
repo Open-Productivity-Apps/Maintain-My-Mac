@@ -55,7 +55,7 @@ struct OnboardingView: View {
 
             HStack(alignment: .center, spacing: 16) {
                 Text("Full Disk Access and Notifications are optional. Without Full Disk Access some folders are skipped.")
-                    .font(.caption).foregroundStyle(.tertiary)
+                    .font(.caption).foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 PillButton(title: "Continue", icon: "arrow.right") { permissions.setupComplete = true }
                 .controlSize(.extraLarge)
@@ -97,7 +97,7 @@ private struct PermissionRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(title).font(.system(size: 13.5, weight: .semibold))
-                    Text(String(format: "%02d", number)).font(Theme.mono(10.5)).foregroundStyle(.tertiary)
+                    Text(String(format: "%02d", number)).font(Theme.mono(10.5)).foregroundStyle(Theme.faint)
                 }
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)   // a sheet, not the split view: safe here

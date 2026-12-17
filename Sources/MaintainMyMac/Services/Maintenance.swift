@@ -121,6 +121,8 @@ enum MaintenanceCatalog {
 final class MaintenanceStore: ObservableObject {
     @Published var tasks: [MaintenanceTask] = MaintenanceCatalog.all()
     @Published var isRunning = false
+    /// You gave your password this session, so tasks that need it show an open, green lock.
+    @Published var adminGranted = false
     @Published var focusedID: String?
 
     private let defaults = UserDefaults.standard
@@ -190,6 +192,7 @@ final class MaintenanceStore: ObservableObject {
             let succeeded = Set(((try? String(contentsOf: marker, encoding: .utf8)) ?? "")
                 .split(separator: "\n").map(String.init))
             try? FileManager.default.removeItem(at: marker)
+            if !succeeded.isEmpty { adminGranted = true }
             for t in admin {
                 if succeeded.contains(t.id) { finish(t) }
                 else { set(t.id, .failed(out.cancelled ? "Cancelled" : "Didn't complete")); failed += 1 }

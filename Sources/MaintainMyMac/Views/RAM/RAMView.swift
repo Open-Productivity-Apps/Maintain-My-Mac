@@ -64,6 +64,7 @@ struct RAMView: View {
     private var overview: some View {
         VStack(alignment: .leading, spacing: 16) {
             summaryCard
+            if memory.snapshot.swap > 0 { SwapInsight { showFreeSheet = true } }
             Card {
                 VStack(alignment: .leading, spacing: 12) {
                     cardTitle("Memory in use", "Live — swap (red) extends past your installed RAM")
@@ -194,7 +195,7 @@ struct RAMView: View {
         VStack(spacing: 5) {
             HStack(spacing: 4) {
                 Text(title).font(.caption).foregroundStyle(.secondary)
-                HoverInfo { MemoryTermPopover(term: term) }
+                HoverInfo(width: 350) { MemoryTermPopover(term: term) }
             }
             Text(Format.bytes(value)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
             Rectangle().fill(Theme.tintGradient(color)).frame(height: 3).clipShape(Rectangle())
@@ -301,7 +302,11 @@ private struct FreeMemorySheet: View {
                 }
             }
         }
-        .padding(22).frame(width: 600).background(AppBackground())
+        .padding(22).frame(width: 600)
+        .fixedSize(horizontal: false, vertical: true)   // the sheet follows its content, with no empty bands
+        .background(AppBackground())
+        .focusEffectDisabled()
+        .modifier(FittedSheet())
         .task { await load() }
     }
 
@@ -495,64 +500,183 @@ private struct ProcessInfoCard: View {
 
 enum MemoryTerm { case app, wired, compressed, cached, swap }
 
+/// What a memory reading means, with a small moving picture of it. Uses your own running apps'
+/// icons where it can. Stays still when reduced motion is on.
 private struct MemoryTermPopover: View {
     let term: MemoryTerm
-    @State private var animate = false
 
     private var info: (title: String, color: Color, text: String) {
         switch term {
-        case .app: return ("App Memory", Theme.appsColor, "RAM used by your apps' own data. Quitting an app gives this straight back.")
-        case .wired: return ("Wired Memory", Theme.systemColor, "Locked by macOS for the kernel and drivers. It can't be paged out or freed.")
-        case .compressed: return ("Compressed", Theme.cachesColor, "Inactive memory macOS squeezes down to fit more in RAM instead of swapping to disk.")
-        case .cached: return ("Cached Files", Theme.documentsColor, "Files kept in RAM for speed. macOS reclaims this automatically the moment apps need room.")
-        case .swap: return ("Swap", Theme.pressureRed, "Memory pushed out to disk because RAM filled up. It's slow, and only shrinks as you free RAM.")
+        case .app: return ("App Memory", Theme.appsColor, "RAM your apps are using for their own data right now. Quitting an app gives its share straight back.")
+        case .wired: return ("Wired Memory", Theme.systemColor, "Locked in place by macOS for itself and its drivers. It can't be moved, compressed or freed while the Mac runs.")
+        case .compressed: return ("Compressed", Theme.cachesColor, "Memory apps aren't touching right now, squeezed down so more fits in RAM. Faster than swapping it to disk.")
+        case .cached: return ("Cached Files", Theme.documentsColor, "Files kept in RAM so they open instantly. macOS hands this space to apps the moment they need it, so it isn't really in use.")
+        case .swap: return ("Swap", Theme.pressureRed, "Memory moved out to the disk because RAM was full. The disk is far slower than RAM, which is why a Mac slows down when swap grows.")
         }
     }
+
+    /// Icons of a few running apps, for the pictures.
+    private var appIcons: [NSImage] {
+        NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .prefix(4)
+            .compactMap { $0.icon }
+    }
+
+    private var still: Bool { LiveTheme.a11y.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 7) {
-                Circle().fill(Theme.tintGradient(info.color)).frame(width: 10, height: 10)
+                Rectangle().fill(info.color).frame(width: 10, height: 10)
                 Text(info.title).font(.headline)
             }
-            example
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { context in
+                let t = still ? 0.35 : context.date.timeIntervalSinceReferenceDate
+                picture(phase: (sin(t * 1.6) + 1) / 2, time: t)
+                    .frame(height: 74)
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.sunken)
+                    .overlay(Rectangle().strokeBorder(Theme.line, lineWidth: 1))
+            }
             Text(info.text).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .onAppear { withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { animate = true } }
     }
 
-    /// A tiny animated illustration of the concept.
-    @ViewBuilder private var example: some View {
+    /// The RAM bar every picture is drawn in.
+    private func ram<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("RAM").font(Theme.mono(8.5, weight: .semibold)).foregroundStyle(Theme.faint)
+            HStack(spacing: 3) { content() }
+                .padding(3)
+                .frame(width: 190, height: 36, alignment: .leading)
+                .overlay(Rectangle().strokeBorder(Theme.lineStrong, lineWidth: 1))
+        }
+    }
+
+    private func block(_ color: Color, _ width: CGFloat, icon: NSImage? = nil, symbol: String? = nil) -> some View {
+        Rectangle().fill(color.opacity(0.85))
+            .frame(width: max(0, width), height: 28)
+            .overlay {
+                if let icon, width > 20 { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
+                else if let symbol, width > 16 { Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.white) }
+            }
+            .clipped()
+    }
+
+    @ViewBuilder private func picture(phase p: Double, time t: Double) -> some View {
         let c = info.color
+        let icons = appIcons
         switch term {
         case .app:
-            HStack(spacing: 6) {
-                ForEach(0..<4) { i in
-                    Rectangle().fill(Theme.tintGradient(c))
-                        .frame(width: 26, height: animate && i >= 2 ? 8 : 30)
+            // Your apps fill RAM; the last one quits and its share comes back.
+            ram {
+                ForEach(Array(icons.prefix(3).enumerated()), id: \.offset) { i, icon in
+                    block(c, [46, 38, 30][i], icon: icon)
                 }
-            }.frame(height: 34, alignment: .bottom)
+                block(c, 34 * (1 - p), icon: icons.dropFirst(3).first ?? icons.first)
+                    .opacity(1 - p * 0.6)
+            }
         case .wired:
-            HStack(spacing: 8) {
-                Rectangle().fill(Theme.tintGradient(c)).frame(width: 80, height: 26)
-                Image(systemName: "lock.fill").foregroundStyle(c).scaleEffect(animate ? 1.15 : 0.9)
+            // macOS's own blocks, pinned with a lock; the rest of RAM moves around them.
+            HStack(spacing: 10) {
+                ram {
+                    block(c, 52, symbol: "lock.fill")
+                    block(Theme.appsColor, 60 + 30 * p)
+                    block(Theme.documentsColor, 40 - 20 * p)
+                }
+                Image(systemName: "gearshape.2.fill").font(.system(size: 20)).foregroundStyle(c)
+                    .rotationEffect(.degrees(t * 40))
             }
         case .compressed:
-            Rectangle().fill(Theme.tintGradient(c))
-                .frame(width: animate ? 60 : 130, height: 26)
-        case .cached:
-            GeometryReader { _ in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(c.opacity(0.18))
-                    Rectangle().fill(Theme.tintGradient(c)).frame(width: animate ? 30 : 150)
+            // An app's idle memory squeezes to make room.
+            HStack(spacing: 8) {
+                ram {
+                    block(Theme.appsColor, 60, icon: icons.first)
+                    block(c, 110 - 70 * p, symbol: "arrow.right.and.line.vertical.and.arrow.left")
                 }
-            }.frame(height: 14)
+                VStack(spacing: 2) {
+                    Text("\(Int(110 - 70 * p) * 2) MB").font(Theme.mono(10, weight: .semibold)).foregroundStyle(c)
+                    Text("squeezed").font(.caption2).foregroundStyle(Theme.faint)
+                }
+            }
+        case .cached:
+            // Files wait in RAM; an app arrives and they make way.
+            ram {
+                block(Theme.appsColor, 40 + 80 * p, icon: icons.first)
+                ForEach(["doc.fill", "photo.fill", "music.note"], id: \.self) { symbol in
+                    block(c, 40 * (1 - p), symbol: symbol)
+                }
+            }
         case .swap:
-            HStack(spacing: 10) {
-                Rectangle().fill(Theme.tintGradient(c)).frame(width: 40, height: 24)
-                    .offset(x: animate ? 40 : 0).opacity(animate ? 0.3 : 1)
-                Image(systemName: "internaldrive.fill").foregroundStyle(c)
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            // RAM is full, so blocks travel out to the slower disk.
+            HStack(spacing: 14) {
+                ram {
+                    block(Theme.appsColor, 70, icon: icons.first)
+                    block(Theme.cachesColor, 60)
+                    block(c, 40 * (1 - p))
+                }
+                ZStack {
+                    Rectangle().fill(c.opacity(0.85)).frame(width: 14, height: 14)
+                        .offset(x: -30 + 30 * p)
+                        .opacity(p < 0.95 ? 1 : 0)
+                    Image(systemName: "internaldrive.fill").font(.system(size: 26)).foregroundStyle(.secondary)
+                        .offset(x: 16)
+                }
+                .frame(width: 60)
+                Image(systemName: "tortoise.fill").font(.system(size: 14)).foregroundStyle(c)
+            }
         }
+    }
+}
+
+/// Sheets size to their content on macOS 15 and later (older versions keep the first size).
+struct FittedSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) { content.presentationSizing(.fitted) } else { content }
+    }
+}
+
+/// Why swap is still there after freeing memory, and the two things that actually clear it.
+private struct SwapInsight: View {
+    let freeUp: () -> Void
+    @State private var detail = SystemMetrics.swapDetail()
+    @State private var confirmRestart = false
+
+    var body: some View {
+        let page = UInt64(vm_kernel_page_size)
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Why swap is still in use").font(.headline)
+                        Text("\(Format.bytes(detail.used)) on disk in \(detail.files) swap file\(detail.files == 1 ? "" : "s")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("Since startup: \(Format.bytes(detail.pagesOut * page)) out · \(Format.bytes(detail.pagesIn * page)) back")
+                        .font(Theme.mono(10.5)).foregroundStyle(Theme.faint)
+                }
+                Text("macOS only brings memory back from swap when the app that owns it uses it again. Quitting apps frees their swap at once, but what's left belongs to apps and background services still running, which rarely wake up, so it stays on disk. It does no harm while memory pressure is normal. Nothing can safely force it back into RAM; a restart clears it completely.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    PillButton(title: "Free Up Memory", icon: "wind", action: freeUp)
+                    GhostButton(title: "Restart…", icon: "arrow.clockwise.circle") { confirmRestart = true }
+                    Spacer()
+                }
+            }
+        }
+        .confirmationDialog("Restart your Mac to clear swap?", isPresented: $confirmRestart, titleVisibility: .visible) {
+            Button("Restart…") {
+                // macOS's own restart, which asks apps with unsaved work first.
+                _ = NSAppleScript(source: "tell application \"System Events\" to restart")?.executeAndReturnError(nil)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Save your work first. Apps with unsaved changes will ask before they quit.")
+        }
+        .onAppear { detail = SystemMetrics.swapDetail() }
     }
 }
